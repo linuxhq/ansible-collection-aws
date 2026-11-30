@@ -1,5 +1,5 @@
 from copy import deepcopy
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 from botocore.exceptions import ClientError
@@ -86,14 +86,15 @@ def test_omitted_website_only_reads_account_state():
     )
 
     assert not result.values["changed"]
-    assert require_client_methods.call_args.args[3] == {"get_account": ()}
+    assert [item.args[3] for item in require_client_methods.call_args_list] == [{"get_account": ()}]
     client.put_account_details.assert_not_called()
 
 
 def test_website_url_alone_submits_a_request():
     client = Mock()
-    result, _require, _get = run(
-        FakeModule(params(use_case_description=None), client=client),
+    module = FakeModule(params(use_case_description=None), client=client)
+    result, require_client_methods, _get = run(
+        module,
         {"details": {}, "production_access_enabled": False},
         {"details": {"review_details": {"status": "PENDING"}}, "production_access_enabled": False},
     )
@@ -106,6 +107,42 @@ def test_website_url_alone_submits_a_request():
         WebsiteURL="https://example.com",
         aws_retry=True,
     )
+    # Contacts and a use case description are not sent, so they are not gated.
+    assert require_client_methods.call_args_list == [
+        call(module, client, "SESv2", {"get_account": ()}),
+        call(
+            module,
+            client,
+            "SESv2",
+            {"put_account_details": ("ProductionAccessEnabled", "ContactLanguage", "MailType", "WebsiteURL")},
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("use_case_description", "sent"),
+    [("  New use case  ", "New use case"), ("   ", None)],
+)
+def test_use_case_description_is_sent_trimmed_and_blank_is_omitted(use_case_description, sent):
+    client = Mock()
+    module = FakeModule(
+        params(additional_contact_email_addresses=["new@example.com"], use_case_description=use_case_description),
+        client=client,
+    )
+    result, require_client_methods, _get = run(
+        module,
+        {"details": {}, "production_access_enabled": False},
+        {"details": {"review_details": {"status": "PENDING"}}, "production_access_enabled": False},
+    )
+
+    assert result.values["changed"]
+    request = client.put_account_details.call_args.kwargs
+    assert request.get("UseCaseDescription") == sent
+    expected = ("ProductionAccessEnabled", "AdditionalContactEmailAddresses", "ContactLanguage", "MailType")
+    if sent:
+        expected += ("UseCaseDescription",)
+
+    assert require_client_methods.call_args.args[3] == {"put_account_details": expected + ("WebsiteURL",)}
 
 
 def test_successful_request_returns_refreshed_account_status():
@@ -160,10 +197,9 @@ def test_review_details_with_only_a_case_id_are_not_resubmitted(check_mode):
     module.warn.assert_not_called()
 
 
-@pytest.mark.parametrize("review_details", [None, {}])
-def test_matching_details_without_review_details_are_submitted(review_details):
+@pytest.mark.parametrize("details", [DETAILS, dict(DETAILS, review_details={})])
+def test_matching_details_without_review_details_are_submitted(details):
     client = Mock()
-    details = dict(DETAILS, review_details=review_details)
     result, _require, _get = run(
         FakeModule(params(), client=client),
         {"details": details, "production_access_enabled": False},

@@ -577,7 +577,7 @@ def main():
             module,
             client,
             "EKS",
-            {"list_clusters": ((("include",) if include else ()) + ("maxResults", "nextToken"))},
+            {"list_clusters": ((("include",) if include else ()) + ("nextToken",))},
         )
         request = {}
         if include:

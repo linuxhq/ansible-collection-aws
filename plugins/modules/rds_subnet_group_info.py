@@ -170,7 +170,7 @@ def main():
         client,
         "RDS",
         {
-            "describe_db_subnet_groups": tuple(request) + ("Marker", "MaxRecords"),
+            "describe_db_subnet_groups": tuple(request) + ("Marker",),
         },
     )
 

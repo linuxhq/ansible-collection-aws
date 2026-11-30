@@ -128,22 +128,23 @@ def test_inactive_hub_is_registered_again():
     )
 
 
-def test_inactive_hub_is_already_absent():
+@pytest.mark.parametrize("status", [None, "INACTIVE", "DEREGISTERING"])
+def test_unlisted_inactive_or_deregistering_hub_is_already_absent(status):
     client = Mock()
     module = FakeModule({"region": "us-east-1"})
-    inactive = {
-        "notificationHubRegion": "us-east-1",
-        "statusSummary": {"status": "INACTIVE"},
-    }
+    hubs = [ACTIVE_US_WEST_2]
+    if status:
+        hubs.append({"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": status}})
+
     with (
-        patch.object(plugin, "list_notification_hubs", return_value=[inactive]),
+        patch.object(plugin, "list_notification_hubs", return_value=hubs),
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
 
-    assert not raised.value.values["changed"]
-    client.deregister_notification_hub.assert_not_called()
+    assert raised.value.values == {"changed": False, "state": "absent"}
+    assert client.mock_calls == []
     require.assert_not_called()
 
 
@@ -193,9 +194,10 @@ def test_last_active_hub_is_not_deregistered(others, check_mode):
     require.assert_not_called()
 
 
-def test_active_hub_is_deregistered_when_another_hub_is_active():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_active_hub_is_deregistered_when_another_hub_is_active(check_mode):
     client = Mock()
-    module = FakeModule({"region": "us-east-1"})
+    module = FakeModule({"region": "us-east-1"}, check_mode=check_mode)
     with (
         patch.object(plugin, "list_notification_hubs", return_value=[ACTIVE_US_WEST_2, ACTIVE_US_EAST_1]),
         patch.object(plugin, "require_client_methods"),
@@ -203,8 +205,11 @@ def test_active_hub_is_deregistered_when_another_hub_is_active():
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"]
-    client.deregister_notification_hub.assert_called_once_with(notificationHubRegion="us-east-1", aws_retry=True)
+    assert raised.value.values == {"changed": True, "state": "absent"}
+    if check_mode:
+        assert client.mock_calls == []
+    else:
+        client.deregister_notification_hub.assert_called_once_with(notificationHubRegion="us-east-1", aws_retry=True)
 
 
 def test_deregister_conflict_is_not_retried():

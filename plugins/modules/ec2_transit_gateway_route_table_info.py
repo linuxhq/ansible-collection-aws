@@ -224,8 +224,7 @@ def main():
         client,
         "EC2",
         {
-            "describe_transit_gateway_route_tables": (("Filters",) if filter_batches[0] else ())
-            + ("MaxResults", "NextToken"),
+            "describe_transit_gateway_route_tables": (("Filters",) if filter_batches[0] else ()) + ("NextToken",),
         },
     )
 

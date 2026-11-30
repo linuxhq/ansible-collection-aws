@@ -58,7 +58,7 @@ def main():
         module,
         client,
         "IAM",
-        {"list_account_aliases": ("Marker", "MaxItems")},
+        {"list_account_aliases": ("Marker",)},
     )
 
     account_aliases = query_list(

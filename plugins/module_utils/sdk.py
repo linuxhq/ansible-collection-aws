@@ -65,7 +65,11 @@ def query_list(module, client, method_name, result_key, error_msg, changed=False
 
 
 def require_client_methods(module, client, service, methods, changed=False):
-    """Check SDK support; changed reports whether a resource was already modified, for failure results."""
+    """Check SDK support; changed reports whether a resource was already modified, for failure results.
+
+    Gate only the parameters this run sends. query_list sends a paginated operation's input token on later pages,
+    but never its limit key.
+    """
     for method_name in methods:
         try:
             available_parameters = get_boto3_client_method_parameters(client, method_name)

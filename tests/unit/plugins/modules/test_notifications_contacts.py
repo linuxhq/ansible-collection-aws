@@ -35,6 +35,41 @@ def test_absent_reports_unchanged_for_contact_disappearing_during_delete():
     assert raised.value.values["changed"] is False
 
 
+@pytest.mark.parametrize("found", [True, False])
+def test_contact_is_found_by_its_exact_address(found):
+    client = Mock()
+    module = FakeModule({"email_address": "ops@example.com"})
+    contacts = [{"address": "dev@example.com", "arn": "arn:dev"}]
+    if found:
+        contacts.append({"address": "ops@example.com", "arn": "arn:ops"})
+
+    with patch.object(plugin, "query_list", return_value=contacts) as query:
+        contact = plugin.get_contact_by_address(client, module)
+
+    assert contact == ({"address": "ops@example.com", "arn": "arn:ops"} if found else None)
+    query.assert_called_once_with(
+        module, client, "list_email_contacts", "emailContacts", "Unable to list AWS Notifications contacts"
+    )
+
+
+@pytest.mark.parametrize(
+    ("contact", "check_mode", "changed"),
+    [(None, False, False), (None, True, False), ({"arn": "arn:contact"}, True, True)],
+)
+def test_absent_deletes_nothing_when_missing_or_in_check_mode(contact, check_mode, changed):
+    client = Mock()
+    module = FakeModule({"email_address": "ops@example.com"}, check_mode=check_mode)
+    with (
+        patch.object(plugin, "get_contact_by_address", return_value=contact),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": changed, "state": "absent"}
+    assert client.mock_calls == []
+
+
 def test_delete_retries_conflicts():
     calls = []
 
@@ -234,7 +269,14 @@ def test_check_mode_create_predicts_the_created_contact(tags):
             plugin.ensure_present(client, module)
 
         assert raised.value.values["changed"] is True
-        assert client.create_email_contact.called is not check_mode
+        if check_mode:
+            client.create_email_contact.assert_not_called()
+        else:
+            # Empty tags are not sent.
+            client.create_email_contact.assert_called_once_with(
+                emailAddress="ops@example.com", name="Operations", **({"tags": tags} if tags else {}), aws_retry=True
+            )
+
         results[check_mode] = raised.value.values["email_contact"]
 
     # AWS assigns the ARN and the timestamps, so check mode cannot predict them.

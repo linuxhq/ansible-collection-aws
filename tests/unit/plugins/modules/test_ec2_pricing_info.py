@@ -29,7 +29,9 @@ def test_empty_filters_query_every_product_like_the_api():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"PriceList": []}) as query,
+        patch.object(
+            plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
+        ) as query,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
@@ -62,7 +64,7 @@ def test_product_terms_use_snake_case_fields_and_keep_codes():
         patch.object(
             plugin,
             "paginated_query_with_retries",
-            return_value={"PriceList": [plugin.json.dumps({"sku": "SKU", "terms": terms})]},
+            return_value={"FormatVersion": "aws_v1", "PriceList": [plugin.json.dumps({"sku": "SKU", "terms": terms})]},
         ) as query,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -109,7 +111,9 @@ def test_non_term_match_filter_types_are_sent_without_botocore_gate():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"PriceList": []}) as query,
+        patch.object(
+            plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
+        ) as query,
     ):
         plugin.main()
 
@@ -125,7 +129,9 @@ def test_max_results_is_sent_to_the_query():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "paginated_query_with_retries", return_value={"PriceList": []}) as query,
+        patch.object(
+            plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
+        ) as query,
         pytest.raises(ModuleExit),
     ):
         plugin.main()
@@ -143,7 +149,7 @@ def test_pricing_client_uses_the_selected_region():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"PriceList": []}),
+        patch.object(plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}),
     ):
         plugin.main()
 
@@ -152,14 +158,9 @@ def test_pricing_client_uses_the_selected_region():
     assert "region" not in module.client.call_args.kwargs
 
 
-@pytest.mark.parametrize(
-    ("response", "returned"),
-    [
-        ({"FormatVersion": "aws_v2", "PriceList": []}, "aws_v2"),
-        ({"PriceList": []}, "aws_v1"),
-    ],
-)
-def test_format_version_is_returned_from_the_response(response, returned):
+def test_format_version_is_returned_from_the_response():
+    # The paginator always sets FormatVersion, and GetProducts returns it even with an empty PriceList (live).
+    response = {"FormatVersion": "aws_v2", "PriceList": []}
     module = FakeModule(
         params(),
         client=Mock(),
@@ -172,4 +173,4 @@ def test_format_version_is_returned_from_the_response(response, returned):
     ):
         plugin.main()
 
-    assert raised.value.values["format_version"] == returned
+    assert raised.value.values["format_version"] == "aws_v2"

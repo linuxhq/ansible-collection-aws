@@ -233,7 +233,7 @@ def build_entity_policies(client, module, entity_type, names):
             module,
             client,
             "IAM",
-            {list_operation: (f"{entity_type}Name", "Marker", "MaxItems")},
+            {list_operation: (f"{entity_type}Name", "Marker")},
         )
 
     get_policy = None
@@ -331,7 +331,7 @@ def entity_names(client, module, entity_type):
         module,
         client,
         "IAM",
-        {f"list_{entity_type.lower()}s": tuple(request) + ("Marker", "MaxItems")},
+        {f"list_{entity_type.lower()}s": tuple(request) + ("Marker",)},
     )
 
     entities = query_list(

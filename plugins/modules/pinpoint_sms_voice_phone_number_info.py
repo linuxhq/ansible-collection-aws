@@ -252,7 +252,7 @@ def main():
         client,
         "Pinpoint SMS Voice V2",
         {
-            "describe_phone_numbers": tuple(dict.fromkeys((*request, "MaxResults", "NextToken"))),
+            "describe_phone_numbers": tuple(request) + ("NextToken",),
         },
     )
 

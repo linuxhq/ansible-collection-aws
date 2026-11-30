@@ -115,7 +115,7 @@ def main():
         else:
             delegation_sets = [response["DelegationSet"]]
     else:
-        require_client_methods(module, client, "Route53", {"list_reusable_delegation_sets": ("Marker", "MaxItems")})
+        require_client_methods(module, client, "Route53", {"list_reusable_delegation_sets": ("Marker",)})
         delegation_sets = query_list(
             module,
             client,

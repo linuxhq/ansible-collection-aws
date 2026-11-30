@@ -301,19 +301,7 @@ def main():
 
     client = module.client("sesv2", retry_decorator=AWSRetry.jittered_backoff())
 
-    methods = {"get_account": ()}
-    if ready:
-        methods["put_account_details"] = (
-            "ProductionAccessEnabled",
-            *(request_field for request_field, _details_field in ACCOUNT_DETAILS_REQUEST_FIELDS),
-        )
-
-    require_client_methods(
-        module,
-        client,
-        "SESv2",
-        methods,
-    )
+    require_client_methods(module, client, "SESv2", {"get_account": ()})
 
     current_account = get_account(client, module)
     current_details = current_account.get("details") or {}
@@ -337,6 +325,10 @@ def main():
     for request_field, details_field in ACCOUNT_DETAILS_REQUEST_FIELDS:
         if details_field in desired_details:
             request[request_field] = desired_details[details_field]
+
+    if ready:
+        # Only the fields this run sends are gated; omitted contacts and a blank use case are not sent.
+        require_client_methods(module, client, "SESv2", {"put_account_details": tuple(request)})
 
     # AWS deprecated the use case description and does not return it as submitted, so it is sent but not compared.
     desired_compared = {field: value for field, value in desired_details.items() if field != "use_case_description"}

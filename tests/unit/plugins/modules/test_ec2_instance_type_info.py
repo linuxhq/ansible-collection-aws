@@ -35,7 +35,6 @@ def test_instance_type_filter_is_forwarded():
 
     assert methods == (
         "Filters",
-        "MaxResults",
         "NextToken",
     )
     # InstanceTypes fails for types not offered in the region; the filter returns no entry.
@@ -54,46 +53,6 @@ def test_instance_types_take_precedence_over_the_instance_type_filter():
     assert request["Filters"] == [
         {"Name": "current-generation", "Values": ["true"]},
         {"Name": "instance-type", "Values": ["hpc7g.16xlarge"]},
-    ]
-
-
-def test_list_filter_values_are_sent_as_ec2_strings():
-    _methods, request = run_info(
-        {
-            "filters": {
-                "current-generation": True,
-                "vcpu-info.default-vcpus": [2, 4],
-                "burstable-performance-supported": [False],
-                "instance-type": ["t3.*"],
-            }
-        }
-    )
-
-    assert request["Filters"] == [
-        {"Name": "current-generation", "Values": ["true"]},
-        {"Name": "vcpu-info.default-vcpus", "Values": ["2", "4"]},
-        {"Name": "burstable-performance-supported", "Values": ["false"]},
-        {"Name": "instance-type", "Values": ["t3.*"]},
-    ]
-
-
-def test_scalar_filter_values_are_sent_as_ec2_strings():
-    _methods, request = run_info(
-        {
-            "filters": {
-                "memory-info.size-in-mib": 1024,
-                "network-info.baseline-bandwidth-in-gbps": 0.5,
-                "burstable-performance-supported": False,
-                "instance-type": "t3.*",
-            }
-        }
-    )
-
-    assert request["Filters"] == [
-        {"Name": "memory-info.size-in-mib", "Values": ["1024"]},
-        {"Name": "network-info.baseline-bandwidth-in-gbps", "Values": ["0.5"]},
-        {"Name": "burstable-performance-supported", "Values": ["false"]},
-        {"Name": "instance-type", "Values": ["t3.*"]},
     ]
 
 

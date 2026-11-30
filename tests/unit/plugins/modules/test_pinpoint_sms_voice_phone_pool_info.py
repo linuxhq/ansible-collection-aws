@@ -129,18 +129,21 @@ def test_only_missing_ids_return_empty_results():
     assert raised.value.values["pools"] == []
 
 
-def test_empty_result_does_not_require_detail_operations():
-    module = FakeModule({"filters": None, "max_results": None, "owner": "SELF", "pool_ids": None})
+# Without owner or pool_ids, the listing defaults to the account's own pools.
+@pytest.mark.parametrize("owner", [None, "SELF"])
+def test_empty_result_does_not_require_detail_operations(owner):
+    module = FakeModule({"filters": None, "max_results": None, "owner": owner, "pool_ids": None})
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "query_list", return_value=[]),
+        patch.object(plugin, "query_list", return_value=[]) as query_list,
         pytest.raises(ModuleExit),
     ):
         plugin.main()
 
     assert require.call_count == 1
-    assert require.call_args.args[3] == {"describe_pools": ("Owner", "MaxResults", "NextToken")}
+    assert require.call_args.args[3] == {"describe_pools": ("Owner", "NextToken")}
+    assert query_list.call_args.kwargs == {"Owner": "SELF"}
 
 
 def test_more_than_five_ids_are_described_one_at_a_time():
@@ -196,11 +199,10 @@ def test_pools_are_enriched_with_identities_and_tags():
     assert pool["origination_identities"][0]["origination_identity"] == "phone-1"
     assert pool["tags"] == {"Name": "primary"}
     assert [item.args[3] for item in require.call_args_list] == [
-        {"describe_pools": ("Owner", "MaxResults", "NextToken")},
+        {"describe_pools": ("Owner", "NextToken")},
         {
             "list_pool_origination_identities": (
                 "PoolId",
-                "MaxResults",
                 "NextToken",
             ),
             "list_tags_for_resource": ("ResourceArn",),

@@ -79,7 +79,7 @@ def test_connection_list_only_gates_used_parameters():
         module,
         client,
         "AWS Glue",
-        {"get_connections": ("HidePassword", "MaxResults", "NextToken")},
+        {"get_connections": ("HidePassword", "NextToken")},
     )
 
 
@@ -96,10 +96,20 @@ def test_glue_override_accepted_by_sdk(environment):
     module = FakeModule(glue_params(name="review", apply_override_for_compute_environment=environment), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require_methods,
         pytest.raises(ModuleExit),
     ):
         plugin.main()
+
+    client.get_connection.assert_called_once_with(
+        HidePassword=True, Name="review", ApplyOverrideForComputeEnvironment=environment, aws_retry=True
+    )
+    require_methods.assert_called_once_with(
+        module,
+        client,
+        "AWS Glue",
+        {"get_connection": ("HidePassword", "Name", "ApplyOverrideForComputeEnvironment")},
+    )
 
 
 @pytest.mark.parametrize("name", ["example", None])

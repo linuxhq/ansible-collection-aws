@@ -84,7 +84,7 @@ email_contact:
       type: str
     creation_time:
       description: The date and time when the contact was created.
-      returned: when provided by AWS
+      returned: except when check mode predicts contact creation, or when a new contact cannot be read back
       type: str
     name:
       description: The contact name.
@@ -100,7 +100,7 @@ email_contact:
       type: dict
     update_time:
       description: The date and time when the contact was last updated.
-      returned: when provided by AWS
+      returned: except when check mode predicts contact creation, or when a new contact cannot be read back
       type: str
 state:
   description:
@@ -362,7 +362,7 @@ def main():
         module,
         client,
         "NotificationsContacts",
-        {"list_email_contacts": ("maxResults", "nextToken")},
+        {"list_email_contacts": ("nextToken",)},
     )
 
     if state == "present":

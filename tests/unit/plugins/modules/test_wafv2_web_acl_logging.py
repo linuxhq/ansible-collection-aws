@@ -113,6 +113,32 @@ def test_check_mode_returns_desired_logging_configuration():
     client.put_logging_configuration.assert_not_called()
 
 
+def test_new_logging_configuration_is_put_after_the_web_acl_is_found():
+    client = Mock()
+    stored = {
+        "LogDestinationConfigs": ["arn:log"],
+        "LogScope": "CUSTOMER",
+        "LogType": "WAF_LOGS",
+        "ManagedByFirewallManager": False,
+        "ResourceArn": ARN,
+    }
+    client.put_logging_configuration.return_value = {"LoggingConfiguration": stored}
+    result = run_present(client, FakeModule(params()), None)
+
+    client.get_web_acl.assert_called_once_with(**WEB_ACL, aws_retry=True)
+    client.put_logging_configuration.assert_called_once_with(
+        LoggingConfiguration={"LogDestinationConfigs": ["arn:log"], "ResourceArn": ARN}, aws_retry=True
+    )
+    assert result.values["changed"] is True
+    assert result.values["logging_configuration"] == {
+        "log_destination_configs": ["arn:log"],
+        "log_scope": "CUSTOMER",
+        "log_type": "WAF_LOGS",
+        "managed_by_firewall_manager": False,
+        "resource_arn": ARN,
+    }
+
+
 def test_check_mode_predicts_the_stored_configuration_a_put_returns():
     current = {
         "LogDestinationConfigs": ["arn:old"],

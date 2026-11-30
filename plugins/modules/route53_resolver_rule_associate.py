@@ -528,7 +528,7 @@ def main():
 
     client = module.client("route53resolver", retry_decorator=AWSRetry.jittered_backoff())
     methods = {
-        "list_resolver_rule_associations": ("Filters", "MaxResults", "NextToken"),
+        "list_resolver_rule_associations": ("Filters", "NextToken"),
     }
     if state == "present":
         methods["associate_resolver_rule"] = ("ResolverRuleId", "VPCId") + (("Name",) if name is not None else ())

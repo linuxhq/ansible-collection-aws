@@ -330,9 +330,6 @@ UPDATABLE_DOCUMENT_VERSIONS = ("$DEFAULT", "$LATEST")
 
 
 def comparable_document(document):
-    if document is None:
-        return None
-
     return {
         "content": document_content(document),
         "document_type": document.get("DocumentType"),
@@ -488,7 +485,6 @@ def ensure_present(client, module):
         "content": module.params["content"],
         "document_type": module.params["document_type"],
     }
-    current_comparable = comparable_document(current)
     document_version = module.params["document_version"]
     if current is None and document_version not in UPDATABLE_DOCUMENT_VERSIONS + ("1",):
         # A created document has only version 1, so a later numbered version can never exist.
@@ -498,6 +494,7 @@ def ensure_present(client, module):
         changed = True
         resource_changed = True
     else:
+        current_comparable = comparable_document(current)
         if current_comparable["document_type"] != desired_comparable["document_type"]:
             module.fail_json(
                 msg=(
@@ -744,7 +741,7 @@ def get_document(client, module, include_tags=False, document_version=None, chan
 
 
 def document_content(document):
-    content = (document or {}).get("Content")
+    content = document.get("Content")
     if content is None:
         return {}
 

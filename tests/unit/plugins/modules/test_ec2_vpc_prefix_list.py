@@ -60,7 +60,6 @@ def test_sdk_validation_starts_with_lookup_only():
         {
             "describe_managed_prefix_lists": (
                 "Filters",
-                "MaxResults",
                 "NextToken",
             )
         },
@@ -1423,7 +1422,8 @@ def test_create_in_batches_without_wait_keeps_the_described_tags():
 
     assert result["Tags"] == tags
     assert result["Version"] == 2
-    assert result_entries == plugin.comparable_entries(entries)
+    # Without a wait, every desired entry is reported, not only the first request's.
+    assert sorted(entry["cidr"] for entry in result_entries) == sorted(entry["cidr"] for entry in entries)
 
 
 @pytest.mark.parametrize(
@@ -1942,3 +1942,65 @@ def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated():
     assert result.value.values["changed"] is False
     assert result.value.values["prefix_list"]["prefix_list_id"] == "pl-1"
     client.create_managed_prefix_list.assert_not_called()
+
+
+def test_name_lookup_fails_on_several_owned_prefix_lists():
+    module = FakeModule({"name": "main"})
+    listed = [prefix_list(PrefixListId="pl-1"), prefix_list(PrefixListId="pl-2")]
+    with patch.object(plugin, "query_list", return_value=listed), pytest.raises(ModuleFail) as raised:
+        plugin.get_customer_managed_prefix_list_by_name(Mock(), module, OWNER)
+
+    assert raised.value.values == {
+        "changed": False,
+        "msg": "More than one EC2 VPC managed prefix list matched name main",
+        "prefix_list_ids": ["pl-1", "pl-2"],
+    }
+
+
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_present_recreates_a_prefix_list_that_is_being_deleted(check_mode):
+    client = Mock()
+    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}]), check_mode=check_mode)
+    deleting = prefix_list(State="delete-in-progress")
+    created = prefix_list(PrefixListId="pl-2", State="create-in-progress", Tags=[])
+    with (
+        patch.object(plugin, "get_current", side_effect=[(deleting, []), (None, None)]),
+        patch.object(plugin, "wait_for_prefix_list_state") as wait,
+        patch.object(plugin, "create_prefix_list", return_value=(created, [{"cidr": "10.0.0.0/8"}])) as create,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_present(client, module, OWNER)
+
+    assert raised.value.values["changed"] is True
+    if check_mode:
+        # Check mode predicts the create that follows a real run's wait.
+        wait.assert_not_called()
+        create.assert_not_called()
+    else:
+        wait.assert_called_once_with(client, module, "pl-1", "managed_prefix_list_deleted", deadline=ANY)
+        create.assert_called_once()
+        assert raised.value.values["prefix_list"]["prefix_list_id"] == "pl-2"
+
+
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_absent_waits_for_an_in_progress_delete_when_wait_is_set(check_mode):
+    client = Mock()
+    module = FakeModule({"name": "main", "wait": True}, check_mode=check_mode)
+    with (
+        patch.object(
+            plugin,
+            "get_customer_managed_prefix_list_by_name",
+            return_value=prefix_list(State="delete-in-progress"),
+        ),
+        patch.object(plugin, "wait_for_prefix_list_state") as wait,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module, OWNER)
+
+    assert raised.value.values == {"changed": False, "name": "main", "prefix_list_id": "pl-1", "state": "absent"}
+    if check_mode:
+        wait.assert_not_called()
+    else:
+        wait.assert_called_once_with(client, module, "pl-1", "managed_prefix_list_deleted", deadline=ANY)
+
+    client.delete_managed_prefix_list.assert_not_called()

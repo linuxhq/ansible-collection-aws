@@ -22,14 +22,32 @@ def test_list_account_aliases_uses_the_shared_paginated_query():
     )
 
 
-def test_delete_tolerates_alias_disappearing():
+@pytest.mark.parametrize(
+    ("state", "current", "check_mode", "changed", "aliases"),
+    [
+        ("present", ["alias"], False, False, ["alias"]),
+        ("present", ["old-alias"], True, True, ["alias"]),
+        ("absent", ["alias"], False, True, []),
+        ("absent", ["alias"], True, True, []),
+        ("absent", ["other-alias"], False, False, ["other-alias"]),
+    ],
+)
+def test_alias_state_is_reconciled(state, current, check_mode, changed, aliases):
     client = Mock()
-    client.delete_account_alias.side_effect = plugin.ClientError(
-        {"Error": {"Code": "NoSuchEntity", "Message": "gone"}},
-        "DeleteAccountAlias",
-    )
-    with patch.object(plugin, "require_client_methods"):
-        assert plugin.delete_account_alias(client, FakeModule({}), "alias") is False
+    module = FakeModule({"name": "alias"}, check_mode=check_mode)
+    with (
+        patch.object(plugin, "list_account_aliases", return_value=current),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        (plugin.ensure_present if state == "present" else plugin.ensure_absent)(client, module)
+
+    assert raised.value.values == {"changed": changed, "account_aliases": aliases, "name": "alias", "state": state}
+    client.create_account_alias.assert_not_called()
+    if state == "absent" and changed and not check_mode:
+        client.delete_account_alias.assert_called_once_with(AccountAlias="alias", aws_retry=True)
+    else:
+        client.delete_account_alias.assert_not_called()
 
 
 def test_absent_reports_unchanged_when_alias_disappears_during_delete():
@@ -101,7 +119,7 @@ def test_present_state_only_requires_list_before_reconciliation():
         module,
         module.client.return_value,
         "IAM",
-        {"list_account_aliases": ("Marker", "MaxItems")},
+        {"list_account_aliases": ("Marker",)},
     )
 
 

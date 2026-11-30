@@ -27,7 +27,7 @@ def get_resource_tags(client, module, resource, description):
         except (BotoCoreError, ClientError) as e:
             module.fail_json_aws(e, msg=f"Unable to list tags for AWS WAFv2 {description} {identifier}")
 
-        tags.extend(response.get("TagInfoForResource", {}).get("TagList", []))
+        tags.extend(response["TagInfoForResource"]["TagList"])
         if not response.get("NextMarker"):
             return boto3_tag_list_to_ansible_dict(tags)
 

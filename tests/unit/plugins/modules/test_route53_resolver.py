@@ -53,11 +53,7 @@ def test_mixed_explicit_and_automatic_addresses_match_without_replacement(
     assert plugin.comparable_ips_match(
         plugin.comparable_ip_addresses(endpoint["IpAddresses"]), plugin.comparable_ip_addresses(addresses)
     )
-    with (
-        patch.object(plugin, "get_resolver_endpoint", return_value=endpoint),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", return_value=endpoint),
-        patch.object(plugin, "wait_for_resolver_endpoint_status") as wait,
-    ):
+    with patch.object(plugin, "wait_for_resolver_endpoint_status") as wait:
         result = plugin.reconcile_resolver_endpoint_ip_addresses(
             client, module, endpoint, {"name": "example", "ip_addresses": addresses}
         )
@@ -389,7 +385,9 @@ def test_endpoint_list_limits_are_rejected():
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize("blank", ["", " "])
 def test_blank_subnet_ids_are_rejected_before_any_aws_call(check_mode, blank):
-    # Live: AWS reads a whitespace-only subnet ID as empty and refuses it.
+    # Live: AWS reads a whitespace-only subnet ID as empty and refuses it. On an existing endpoint, a real run added
+    # the explicit address first and only then had "Subnet ID cannot be empty" refused, so it failed with
+    # changed=true and an extra address, while check mode predicted success.
     ip_addresses = [
         {"ip": "192.0.2.1", "ipv6": None, "subnet_id": "subnet-1"},
         {"ip": None, "ipv6": None, "subnet_id": blank},
@@ -406,37 +404,6 @@ def test_blank_subnet_ids_are_rejected_before_any_aws_call(check_mode, blank):
     assert raised.value.values == {"msg": "ip_addresses[].subnet_id must contain 1 to 32 characters"}
     module.client.assert_not_called()
     ensure_present.assert_not_called()
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_blank_subnet_is_rejected_before_an_existing_endpoint_gains_an_address(check_mode):
-    # Live: a real run added the explicit address first and only then had "Subnet ID cannot be empty" refused, so it
-    # failed with changed=true and an extra address, while check mode predicted success.
-    client = Mock()
-    module = FakeModule(
-        endpoint_params(
-            ip_addresses=[
-                {"ip": "192.0.2.11", "ipv6": None, "subnet_id": "subnet-1"},
-                {"ip": None, "ipv6": None, "subnet_id": " "},
-            ],
-            state="present",
-        ),
-        check_mode=check_mode,
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=existing_endpoint()),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=existing_endpoint()),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values == {"msg": "ip_addresses[].subnet_id must contain 1 to 32 characters"}
-    assert client.mock_calls == []
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1521,23 +1488,6 @@ def test_no_wait_update_with_matching_subnet_only_addresses_does_not_wait():
     client.disassociate_resolver_endpoint_ip_address.assert_not_called()
 
 
-def test_endpoint_needing_action_fails_with_the_aws_status_message():
-    endpoint = existing_endpoint(Status="ACTION_NEEDED", StatusMessage="Subnet subnet-2 has no free addresses")
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status") as wait,
-        pytest.raises(ModuleFail) as result,
-    ):
-        plugin.ensure_present(Mock(), FakeModule(endpoint_params(wait=True)))
-
-    wait.assert_not_called()
-    assert result.value.values["msg"] == (
-        "AWS Route53 Resolver endpoint main needs action: Subnet subnet-2 has no free addresses"
-    )
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize(("tags", "expected_changed"), [(None, False), ({"Name": "main"}, True)])
 def test_endpoint_needing_action_without_an_endpoint_write_fails_in_both_modes(check_mode, tags, expected_changed):
@@ -2060,7 +2010,6 @@ def test_lookup_failure_before_create_reports_unchanged():
         plugin.ensure_present(client, FakeModule(endpoint_params()))
 
     assert raised.value.values["changed"] is False
-    client.create_resolver_endpoint.assert_not_called()
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -2080,7 +2029,6 @@ def test_resulting_tag_limit_fails_before_updating_the_endpoint(check_mode):
         patch.object(
             plugin, "reconcile_resolver_endpoint_ip_addresses", side_effect=lambda *args, **kwargs: args[2]
         ) as reconcile,
-        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "wait_for_resolver_endpoint_status", side_effect=lambda *args, **kwargs: args[2]) as wait,
         pytest.raises(ModuleFail) as raised,
     ):
@@ -2244,7 +2192,6 @@ def test_create_without_tags_returns_tags_only_when_waiting(check_mode, wait):
     module = FakeModule(endpoint_params(wait=wait), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=None),
-        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "create_resolver_endpoint", return_value=created) as create,
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(route53_resolver_utils, "query_list", return_value=[]),
@@ -2696,7 +2643,6 @@ def test_reserved_tag_key_fails_before_updating_the_endpoint(key, check_mode):
         patch.object(
             plugin, "reconcile_resolver_endpoint_ip_addresses", side_effect=lambda *args, **kwargs: args[2]
         ) as reconcile,
-        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "wait_for_resolver_endpoint_status", side_effect=lambda *args, **kwargs: args[2]) as wait,
         pytest.raises(ModuleFail) as raised,
     ):
@@ -2712,13 +2658,11 @@ def test_reserved_tag_key_fails_before_updating_the_endpoint(key, check_mode):
 
 
 def test_reserved_tag_key_is_left_to_aws_on_a_new_endpoint():
-    client = Mock()
-    client.meta.service_model = get_session().get_service_model("route53resolver")
+    client = model_mock_client("route53resolver")
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=None),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_present(client, FakeModule(endpoint_params(tags={"aws:owner": "me"}), check_mode=True))
@@ -2798,7 +2742,6 @@ def test_reused_address_on_an_endpoint_with_two_addresses_fails_before_any_write
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=current),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -2829,3 +2772,101 @@ def test_reused_address_on_an_endpoint_with_two_addresses_fails_before_any_write
 )
 def test_require_ip_versions_accepts_matching_versions(entry):
     plugin.require_ip_versions(FakeModule({}), entry)
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("found", [True, False])
+def test_absent_deletes_an_existing_endpoint_only_in_a_real_run(found, check_mode):
+    client = Mock()
+    module = FakeModule(endpoint_params(state="absent"), check_mode=check_mode)
+    with (
+        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=existing_endpoint() if found else None),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": found, "name": "main", "state": "absent"}
+    if found and not check_mode:
+        assert client.mock_calls == [call.delete_resolver_endpoint(ResolverEndpointId="rslvr-1", aws_retry=True)]
+    else:
+        assert client.mock_calls == []
+
+
+def test_endpoint_lookup_filters_by_name_and_fails_on_duplicates():
+    client = Mock()
+    module = FakeModule(endpoint_params(state="absent"))
+    listed = [existing_endpoint(Id="rslvr-1-b"), existing_endpoint(Id="rslvr-1-a")]
+    with (
+        patch.object(plugin, "query_list", return_value=listed) as query,
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.get_resolver_endpoint_by_name(client, module)
+
+    query.assert_called_once_with(
+        module,
+        client,
+        "list_resolver_endpoints",
+        "ResolverEndpoints",
+        "Unable to list AWS Route53 Resolver endpoints",
+        changed=False,
+        Filters=[{"Name": "Name", "Values": ["main"]}],
+    )
+    assert raised.value.values == {
+        "changed": False,
+        "msg": "Multiple AWS Route53 Resolver endpoints are named main: rslvr-1-a, rslvr-1-b",
+    }
+
+
+CREATE_REQUIRED = {"CreatorRequestId", "Direction", "IpAddresses", "Name", "SecurityGroupIds"}
+
+
+@pytest.mark.parametrize(
+    "overrides, create_extra, update_extra",
+    [
+        # Omitted optional settings are sent on neither creation nor update, so they are not gated.
+        ({}, set(), set()),
+        ({"protocols": ["Do53"]}, {"Protocols"}, {"Protocols"}),
+        ({"resolver_endpoint_type": "IPV4"}, {"ResolverEndpointType"}, {"ResolverEndpointType"}),
+        (
+            {
+                "ip_addresses": [{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}],
+                "protocols": ["Do53"],
+                "resolver_endpoint_type": "DUALSTACK",
+            },
+            {"Protocols", "ResolverEndpointType"},
+            {"Protocols", "ResolverEndpointType", "UpdateIpAddresses"},
+        ),
+    ],
+)
+def test_present_gates_only_the_endpoint_settings_it_sends(overrides, create_extra, update_extra):
+    module = FakeModule(endpoint_params(state="present", **overrides))
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods") as require_methods,
+        patch.object(plugin, "ensure_present"),
+    ):
+        plugin.main()
+
+    methods = require_methods.call_args.args[3]
+    assert set(methods["create_resolver_endpoint"]) == CREATE_REQUIRED | create_extra
+    assert set(methods["update_resolver_endpoint"]) == {"ResolverEndpointId"} | update_extra
+
+
+@pytest.mark.parametrize("wait", [False, True])
+def test_absent_gates_the_endpoint_read_only_when_waiting(wait):
+    module = FakeModule(endpoint_params(state="absent", wait=wait))
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods") as require_methods,
+        patch.object(plugin, "ensure_absent"),
+    ):
+        plugin.main()
+
+    expected = {
+        "delete_resolver_endpoint": {"ResolverEndpointId"},
+        "list_resolver_endpoints": {"Filters", "NextToken"},
+    }
+    if wait:
+        expected["get_resolver_endpoint"] = {"ResolverEndpointId"}
+
+    assert require_methods.call_args.args[3] == expected

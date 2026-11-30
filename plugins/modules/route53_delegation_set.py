@@ -217,7 +217,7 @@ def main():
     state = module.params["state"]
 
     client = module.client("route53", retry_decorator=AWSRetry.jittered_backoff())
-    methods = {"list_reusable_delegation_sets": ("Marker", "MaxItems")}
+    methods = {"list_reusable_delegation_sets": ("Marker",)}
     if state == "present":
         methods["create_reusable_delegation_set"] = ("CallerReference",)
 

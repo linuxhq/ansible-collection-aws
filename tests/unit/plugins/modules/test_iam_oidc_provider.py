@@ -199,6 +199,29 @@ def test_provider_list_limits_are_rejected():
         assert_module_rejects(plugin, params, message)
 
 
+@pytest.mark.parametrize("client_id", ["", "x" * 256])
+def test_client_ids_outside_1_to_255_characters_are_rejected(client_id):
+    assert_module_rejects(
+        plugin,
+        oidc_params(client_id_list=[client_id], state="present", thumbprint_list=["a" * 40]),
+        f"client_id_list entries must be 1 to 255 characters: {client_id}",
+    )
+
+
+def test_client_id_of_255_characters_is_accepted():
+    module = FakeModule(
+        oidc_params(client_id_list=["x" * 255], state="present", thumbprint_list=["a" * 40]), client=Mock()
+    )
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "ensure_present") as ensure_present,
+    ):
+        plugin.main()
+
+    ensure_present.assert_called_once()
+
+
 def test_empty_thumbprint_list_is_rejected_before_aws_calls():
     assert_module_rejects(
         plugin,
@@ -938,17 +961,22 @@ def test_reserved_tag_keys_fail_before_any_write(key, check_mode):
     client.tag_open_id_connect_provider.assert_not_called()
 
 
-def test_unchanged_reserved_tag_key_keeps_working():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_unchanged_reserved_tag_key_keeps_working(check_mode):
     client = Mock()
-    module = FakeModule(oidc_params(purge_tags=False, tags={"aws:owner": "x"}), check_mode=True)
+    module = FakeModule(oidc_params(purge_tags=False, tags={"aws:owner": "x"}), check_mode=check_mode)
     with (
         patch.object(
             plugin, "get_provider_by_url", return_value=oidc_provider(Tags=[{"Key": "aws:owner", "Value": "x"}])
         ),
         patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit),
+        pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_present(client, module)
+
+    assert raised.value.values["changed"] is False
+    client.tag_open_id_connect_provider.assert_not_called()
+    client.untag_open_id_connect_provider.assert_not_called()
 
 
 def test_create_leaves_reserved_tag_keys_to_iam():

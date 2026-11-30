@@ -91,7 +91,7 @@ def test_listing_requires_pagination_parameters():
         module,
         client,
         "Route53",
-        {"list_reusable_delegation_sets": ("Marker", "MaxItems")},
+        {"list_reusable_delegation_sets": ("Marker",)},
     )
 
 

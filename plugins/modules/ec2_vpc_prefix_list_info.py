@@ -206,7 +206,7 @@ def main():
         client,
         "EC2",
         {
-            "describe_managed_prefix_lists": (("Filters",) if filter_batches[0] else ()) + ("MaxResults", "NextToken"),
+            "describe_managed_prefix_lists": (("Filters",) if filter_batches[0] else ()) + ("NextToken",),
         },
     )
 
@@ -239,7 +239,6 @@ def main():
             "EC2",
             {
                 "get_managed_prefix_list_entries": (
-                    "MaxResults",
                     "NextToken",
                     "PrefixListId",
                 )

@@ -106,7 +106,6 @@ def test_lookup_checks_the_describe_parameters_it_sends():
         "Pinpoint SMS Voice V2",
         {
             "describe_phone_numbers": (
-                "MaxResults",
                 "NextToken",
                 "PhoneNumberIds",
                 "Filters",
@@ -449,6 +448,7 @@ def test_check_mode_projects_deduplicated_request_without_client_token():
 def test_deleted_number_stops_activation_wait():
     module = FakeModule(
         {
+            "state": "present",
             "tags": None,
             "wait_delay": 1,
             "wait_timeout": 10,
@@ -770,7 +770,7 @@ def test_absent_does_not_return_stale_data_when_release_races_with_deletion():
         patch.object(
             plugin,
             "get_phone_number",
-            return_value={"PhoneNumberId": "phone-1", "Status": "ACTIVE"},
+            return_value={"DeletionProtectionEnabled": False, "PhoneNumberId": "phone-1", "Status": "ACTIVE"},
         ),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
@@ -1159,6 +1159,35 @@ def test_pooled_number_without_setting_changes_is_unchanged():
 
     assert raised.value.values["changed"] is False
     client.update_phone_number.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["absent", "present"])
+def test_number_still_described_as_deleted_is_treated_as_missing(state):
+    # DescribePhoneNumbers by ID keeps returning a released number as DELETED for a while.
+    client = Mock()
+    module = FakeModule(phone_number_params(phone_number_id="phone-1", state=state))
+    with (
+        named(),
+        patch.object(plugin, "get_phone_number", return_value=existing_number(Status="DELETED")),
+        patch.object(plugin, "query_list") as query_list,
+        pytest.raises(ModuleExit if state == "absent" else ModuleFail) as raised,
+    ):
+        if state == "absent":
+            plugin.ensure_absent(client, module)
+        else:
+            run_ensure_present(client, module)
+
+    if state == "absent":
+        assert raised.value.values == {"changed": False, "state": "absent"}
+    else:
+        assert raised.value.values["msg"] == (
+            "Pinpoint SMS Voice V2 phone number phone-1 was not found or does not match the requested attributes"
+        )
+
+    query_list.assert_not_called()
+    client.release_phone_number.assert_not_called()
+    client.update_phone_number.assert_not_called()
+    client.request_phone_number.assert_not_called()
 
 
 def test_missing_explicit_number_reports_the_module_message():
@@ -1551,7 +1580,12 @@ def test_absent_fails_without_mutation_for_last_phone_number_in_pool(check_mode)
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_proceeds_when_other_phone_numbers_remain_in_pool(check_mode):
+@pytest.mark.parametrize(
+    "listing",
+    [pool_with_other_phone_number(), PHONE_NUMBER_BESIDE_SENDER_ID_POOL],
+    ids=["other-phone-number", "sender-id"],
+)
+def test_absent_releases_a_number_that_is_not_the_last_in_its_pool(listing, check_mode):
     client = model_mock_client("pinpoint-sms-voice-v2")
     client.update_phone_number.return_value = existing_number(DeletionProtectionEnabled=False)
     client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
@@ -1564,33 +1598,7 @@ def test_absent_proceeds_when_other_phone_numbers_remain_in_pool(check_mode):
         patch.object(
             pinpoint_sms_voice,
             "paginated_query_with_retries",
-            side_effect=pool_query(pool_with_other_phone_number(), None),
-        ),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is True
-    assert client.disassociate_origination_identity.called is not check_mode
-    assert client.release_phone_number.called is not check_mode
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_releases_number_beside_sender_id_in_pool(check_mode):
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    client.update_phone_number.return_value = existing_number(DeletionProtectionEnabled=False)
-    client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=check_mode)
-    with (
-        patch.object(
-            plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
-        ),
-        patch.object(plugin, "wait_for_phone_number_active", return_value=existing_number()),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            side_effect=pool_query(PHONE_NUMBER_BESIDE_SENDER_ID_POOL, None),
+            side_effect=pool_query(listing, None),
         ) as query,
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
@@ -2332,8 +2340,8 @@ def test_absent_with_phone_number_id_does_not_look_up_the_name():
 @pytest.mark.parametrize(
     ("phone_number_id", "describe_parameters"),
     [
-        (None, ("MaxResults", "NextToken", "PhoneNumberIds", "Owner")),
-        ("phone-1", ("MaxResults", "NextToken", "PhoneNumberIds")),
+        (None, ("NextToken", "PhoneNumberIds", "Owner")),
+        ("phone-1", ("NextToken", "PhoneNumberIds")),
     ],
 )
 def test_absent_checks_the_describe_parameters_of_its_lookup(phone_number_id, describe_parameters):

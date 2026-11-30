@@ -307,6 +307,43 @@ def test_absent_tolerates_association_disappearing_during_delete():
     client.get_waiter.assert_not_called()
 
 
+def test_check_mode_absent_predicts_removing_a_non_last_vpc():
+    client = Mock()
+    with (
+        patch.object(plugin, "get_hosted_zone", return_value=zone([VPC_1, VPC_2])),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, FakeModule(params(state="absent"), check_mode=True), "Z1")
+
+    assert raised.value.values == {
+        "changed": True,
+        "hosted_zone_id": "Z1",
+        "state": "absent",
+        "vpc": {"vpc_id": "vpc-1", "vpc_region": "us-east-1"},
+        "vpcs": [{"vpc_id": "vpc-2", "vpc_region": "us-west-2"}],
+    }
+    assert client.mock_calls == []
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_present_with_the_vpc_already_associated_is_unchanged(check_mode):
+    client = Mock()
+    with (
+        patch.object(plugin, "get_hosted_zone", return_value=zone([VPC_2, VPC_1])),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_present(client, FakeModule(params(wait=True), check_mode=check_mode), "Z1")
+
+    assert raised.value.values == {
+        "changed": False,
+        "hosted_zone_id": "Z1",
+        "state": "present",
+        "vpc": {"vpc_id": "vpc-1", "vpc_region": "us-east-1"},
+        "vpcs": [{"vpc_id": "vpc-1", "vpc_region": "us-east-1"}, {"vpc_id": "vpc-2", "vpc_region": "us-west-2"}],
+    }
+    assert client.mock_calls == []
+
+
 def test_check_mode_projects_the_new_association():
     client = Mock()
     with (

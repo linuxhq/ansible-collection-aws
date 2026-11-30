@@ -1498,13 +1498,9 @@ def main():
             "ResolverEndpointId",
         },
         "get_resolver_endpoint": {"ResolverEndpointId"},
-        "list_resolver_endpoint_ip_addresses": {
-            "MaxResults",
-            "NextToken",
-            "ResolverEndpointId",
-        },
-        "list_resolver_endpoints": {"Filters", "MaxResults", "NextToken"},
-        "list_tags_for_resource": {"MaxResults", "NextToken", "ResourceArn"},
+        "list_resolver_endpoint_ip_addresses": {"NextToken", "ResolverEndpointId"},
+        "list_resolver_endpoints": {"Filters", "NextToken"},
+        "list_tags_for_resource": {"NextToken", "ResourceArn"},
         "tag_resource": {"ResourceArn", "Tags"},
         "untag_resource": {"ResourceArn", "TagKeys"},
         "update_resolver_endpoint": {
@@ -1515,6 +1511,12 @@ def main():
     }
     if tags is None:
         required_method_parameters["create_resolver_endpoint"].discard("Tags")
+
+    # Omitted optional settings are sent on neither creation nor update.
+    for option, parameter in (("protocols", "Protocols"), ("resolver_endpoint_type", "ResolverEndpointType")):
+        if module.params[option] is None:
+            required_method_parameters["create_resolver_endpoint"].discard(parameter)
+            required_method_parameters["update_resolver_endpoint"].discard(parameter)
 
     if module.params["resolver_endpoint_type"] == "DUALSTACK":
         required_method_parameters["update_resolver_endpoint"].add("UpdateIpAddresses")

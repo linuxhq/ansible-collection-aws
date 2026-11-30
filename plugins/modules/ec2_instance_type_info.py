@@ -782,7 +782,7 @@ def main():
         module,
         client,
         "EC2",
-        {"describe_instance_types": tuple(request) + ("MaxResults", "NextToken")},
+        {"describe_instance_types": tuple(request) + ("NextToken",)},
     )
 
     instance_types = query_list(

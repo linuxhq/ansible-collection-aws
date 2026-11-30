@@ -434,7 +434,7 @@ def main():
 
     origination_parameters = tuple(association_request(module))
 
-    methods = {"list_pool_origination_identities": ("PoolId", "MaxResults", "NextToken")}
+    methods = {"list_pool_origination_identities": ("PoolId", "NextToken")}
     if state == "present":
         methods["associate_origination_identity"] = origination_parameters
 

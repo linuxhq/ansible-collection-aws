@@ -100,8 +100,12 @@ def model_client(service):
 
 
 def model_mock_client(service):
-    """Return a mock client with the real botocore metadata, for code that reads the model of a mocked client."""
-    return Mock(meta=model_client(service).meta)
+    """Return a mock client with the real botocore metadata, for code that reads the model of a mocked client.
+
+    amazon.aws get_boto3_client_method_parameters reads client._service_model, so the mock carries it too.
+    """
+    meta = model_client(service).meta
+    return Mock(meta=meta, _service_model=meta.service_model)
 
 
 def documented_returns(plugin):

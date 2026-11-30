@@ -37,7 +37,7 @@ def test_list_capability_includes_pagination_parameters():
     ):
         plugin.main()
 
-    assert require.call_args.args[3]["list_pool_origination_identities"] == ("PoolId", "MaxResults", "NextToken")
+    assert require.call_args.args[3]["list_pool_origination_identities"] == ("PoolId", "NextToken")
 
 
 def test_absent_capabilities_include_describe_pools():
@@ -683,39 +683,13 @@ def test_absent_reports_no_change_for_sole_identity_of_a_deleting_pool(
     client.delete_pool.assert_not_called()
 
 
-def test_absent_does_not_describe_pool_unless_removing_its_last_phone_number():
-    client = Mock()
-    client.disassociate_origination_identity.return_value = {"OriginationIdentity": "phone-1", "PoolId": "pool-1"}
-    with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, PHONE_2])),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries") as query,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_absent(client, absent_params())
-
-    query.assert_not_called()
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_disassociates_phone_number_when_others_remain(check_mode):
+@pytest.mark.parametrize("other", [PHONE_2, SENDER_1], ids=["phone-number", "sender-id"])
+def test_absent_disassociates_a_phone_number_that_is_not_the_last_without_describing_the_pool(other, check_mode):
     client = Mock()
     client.disassociate_origination_identity.return_value = {"OriginationIdentity": "phone-1", "PoolId": "pool-1"}
     with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, PHONE_2])),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, absent_params(check_mode=check_mode))
-
-    assert raised.value.values["changed"] is True
-    assert client.disassociate_origination_identity.called is not check_mode
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_disassociates_phone_number_beside_sender_id(check_mode):
-    client = Mock()
-    client.disassociate_origination_identity.return_value = {"OriginationIdentity": "phone-1", "PoolId": "pool-1"}
-    with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, SENDER_1])),
+        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, other])),
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries") as query,
         pytest.raises(ModuleExit) as raised,
     ):

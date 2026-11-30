@@ -1162,9 +1162,6 @@ def storage_targets(module, connection):
         if ("Standard" if key else "SecretsManager") == storage:
             continue
 
-        if not tunnel.get("OutsideIpAddress"):
-            module.fail_json(msg="EC2 did not return a tunnel outside IP address")
-
         targets.append(tunnel["OutsideIpAddress"])
 
     return targets
@@ -1205,22 +1202,14 @@ def tunnel_deltas(module, connection):
             requests.append(desired)
             continue
 
-        targets = current
-        if len(desired_tunnels) > 1:
-            if index >= len(sorted_current):
-                module.fail_json(msg="EC2 did not return the requested tunnel")
-
-            targets = [sorted_current[index]]
-
+        # Live: EC2 returns both tunnels with their outside IP addresses from creation on.
+        targets = [sorted_current[index]] if len(desired_tunnels) > 1 else current
         for tunnel in targets:
-            requests.append(dict(desired, outside_ip_address=tunnel.get("OutsideIpAddress")))
+            requests.append(dict(desired, outside_ip_address=tunnel["OutsideIpAddress"]))
 
     changes = []
     for desired in requests:
-        outside_ip = desired.get("outside_ip_address")
-        if not outside_ip:
-            module.fail_json(msg="EC2 did not return a tunnel outside IP address")
-
+        outside_ip = desired["outside_ip_address"]
         matches = [tunnel for tunnel in current if tunnel.get("OutsideIpAddress") == outside_ip]
         if len(matches) != 1:
             module.fail_json(msg=f"No unique tunnel with outside IP {outside_ip} on {connection['VpnConnectionId']}")

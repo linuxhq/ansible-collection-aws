@@ -50,7 +50,6 @@ def test_prefix_list_disappearing_during_entry_lookup_is_omitted():
         {
             "describe_managed_prefix_lists": (
                 "Filters",
-                "MaxResults",
                 "NextToken",
             ),
         },
@@ -61,7 +60,6 @@ def test_prefix_list_disappearing_during_entry_lookup_is_omitted():
         "EC2",
         {
             "get_managed_prefix_list_entries": (
-                "MaxResults",
                 "NextToken",
                 "PrefixListId",
             ),
@@ -82,7 +80,7 @@ def test_sdk_validation_ignores_unused_filters():
     ):
         plugin.main()
 
-    assert require_methods.call_args.args[3]["describe_managed_prefix_lists"] == ("MaxResults", "NextToken")
+    assert require_methods.call_args.args[3]["describe_managed_prefix_lists"] == ("NextToken",)
     assert require_methods.call_count == 1
 
 
@@ -132,7 +130,7 @@ def test_target_version_is_used_for_entries():
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require_methods,
         patch.object(
             plugin,
             "query_list",
@@ -149,6 +147,10 @@ def test_target_version_is_used_for_entries():
 
     assert query.call_args.kwargs == {"Filters": [{"Name": "prefix-list-id", "Values": ["pl-1"]}]}
     assert entries.call_args.kwargs["TargetVersion"] == 2
+    # TargetVersion is sent, so its SDK support is checked.
+    assert require_methods.call_args.args[3] == {
+        "get_managed_prefix_list_entries": ("NextToken", "PrefixListId", "TargetVersion")
+    }
 
 
 def test_prefix_list_ids_take_precedence_over_the_id_filter():
@@ -326,9 +328,7 @@ def test_prefix_list_ids_are_batched_with_the_other_filter_values():
     assert [len(batch[1]["Values"]) for batch in batches] == [199, 1]
     assert all(batch[0] == {"Name": "owner-id", "Values": ["123456789012"]} for batch in batches)
     assert [value for batch in batches for value in batch[1]["Values"]] == prefix_list_ids
-    assert require.call_args_list[0].args[3] == {
-        "describe_managed_prefix_lists": ("Filters", "MaxResults", "NextToken")
-    }
+    assert require.call_args_list[0].args[3] == {"describe_managed_prefix_lists": ("Filters", "NextToken")}
     assert [prefix_list["prefix_list_id"] for prefix_list in raised.value.values["prefix_lists"]] == [
         "pl-0",
         "pl-199",

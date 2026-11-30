@@ -177,7 +177,7 @@ def main():
         module,
         client,
         "ECR",
-        {"describe_repositories": tuple(request) + ("maxResults", "nextToken")},
+        {"describe_repositories": tuple(request) + ("nextToken",)},
     )
 
     repositories = describe_repositories(client, module, request, "repositories")

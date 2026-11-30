@@ -1,4 +1,4 @@
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 
@@ -199,6 +199,20 @@ def test_absent_does_not_require_name():
 
     assert not raised.value.values["changed"]
     assert "name" not in raised.value.values
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_absent_disassociates_a_complete_association_only_in_a_real_run(check_mode):
+    client = Mock()
+    with (
+        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=ASSOCIATION),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, FakeModule(params(state="absent"), check_mode=check_mode))
+
+    assert raised.value.values == {"changed": True, "name": "main", "state": "absent"}
+    disassociate = call.disassociate_resolver_rule(ResolverRuleId="rslvr-rr-1", VPCId="vpc-1", aws_retry=True)
+    assert client.mock_calls == ([] if check_mode else [disassociate])
 
 
 def test_absent_tolerates_association_disappearing_during_delete():

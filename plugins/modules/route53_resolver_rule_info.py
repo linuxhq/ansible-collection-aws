@@ -222,7 +222,7 @@ def main():
         module,
         client,
         "Route53 Resolver",
-        {"list_resolver_rules": ("Filters", "MaxResults", "NextToken")},
+        {"list_resolver_rules": ("Filters", "NextToken")},
     )
 
     filters = module.params["filters"]
@@ -247,8 +247,8 @@ def main():
             client,
             "Route53 Resolver",
             {
-                "list_resolver_rule_associations": ("Filters", "MaxResults", "NextToken"),
-                "list_tags_for_resource": ("MaxResults", "NextToken", "ResourceArn"),
+                "list_resolver_rule_associations": ("Filters", "NextToken"),
+                "list_tags_for_resource": ("NextToken", "ResourceArn"),
             },
         )
         association_request = {}

@@ -28,7 +28,7 @@ def test_sdk_validation_matches_flow_log_requests():
         plugin.main()
 
     methods = require.call_args.args[3]
-    assert methods["describe_flow_logs"] == ("Filter", "MaxResults", "NextToken", "FlowLogIds")
+    assert methods["describe_flow_logs"] == ("Filter", "NextToken", "FlowLogIds")
 
     params.update(state="absent", tags=None)
     with (
@@ -38,7 +38,7 @@ def test_sdk_validation_matches_flow_log_requests():
     ):
         plugin.main()
 
-    assert require.call_args.args[3] == {"describe_flow_logs": ("Filter", "MaxResults", "NextToken", "FlowLogIds")}
+    assert require.call_args.args[3] == {"describe_flow_logs": ("Filter", "NextToken", "FlowLogIds")}
 
 
 @pytest.mark.parametrize(
@@ -219,7 +219,7 @@ def test_absent_checks_the_delete_operation_before_deleting():
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_blank_tag_keys_fail_before_aws(check_mode):
     # Live: EC2 rejects them (InvalidParameterValue), after any flow log create or delete of the same run.
-    module = FakeModule(present_params(tags={" ": "x"}), check_mode=check_mode)
+    module = FakeModule(task_params({" ": "x"}), check_mode=check_mode)
     module.client = Mock()
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -242,7 +242,7 @@ def test_blank_tag_values_match_the_empty_value_ec2_stores(check_mode):
         Tags=[{"Key": "Blank", "Value": ""}, {"Key": "Name", "Value": "main"}, {"Key": "Pad", "Value": "x "}],
     )
     client = Mock()
-    module = FakeModule(present_params(tags={"Blank": " \n", "Pad": "x "}), check_mode=check_mode, client=client)
+    module = FakeModule(task_params({"Blank": " \n", "Pad": "x "}), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -983,35 +983,32 @@ def test_tag_failure_reports_whether_flow_logs_were_created(missing_resource_ids
     assert client.create_flow_logs.called is changed
 
 
-def test_later_sdk_operations_are_checked_before_creating_flow_logs():
+@pytest.mark.parametrize(
+    ("existing", "tags", "rejected"),
+    [
+        # A tag change on the existing flow log is written after vpc-2's flow log is created.
+        (dict(OLD_FLOW_LOG, LogDestination="arn:aws:s3:::new-bucket"), {"Environment": "prod"}, "create_tags"),
+        # The superseded flow log is deleted after its replacement is created.
+        (OLD_FLOW_LOG, None, "delete_flow_logs"),
+    ],
+)
+def test_later_sdk_operations_are_checked_before_creating_flow_logs(existing, tags, rejected):
     client = Mock()
-    existing = dict(OLD_FLOW_LOG, LogDestination="arn:aws:s3:::new-bucket")
 
     def require(_module, _client, _service, methods):
-        if "create_tags" in methods:
-            raise ModuleFail({"msg": "Installed botocore does not support EC2 create_tags"})
+        if rejected in methods:
+            raise ModuleFail({"msg": f"Installed botocore does not support EC2 {rejected}"})
 
-    module = FakeModule(present_params(resource_ids=["vpc-1", "vpc-2"], tags={"Environment": "prod"}))
+    module = FakeModule(present_params(resource_ids=["vpc-1", "vpc-2"], tags=tags))
     with (
         patch.object(plugin, "get_flow_logs", return_value=[existing]),
         patch.object(plugin, "require_client_methods", side_effect=require),
-        pytest.raises(ModuleFail),
+        pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
 
+    assert raised.value.values["msg"] == f"Installed botocore does not support EC2 {rejected}"
     client.create_flow_logs.assert_not_called()
-
-
-def test_partial_delete_failure_reports_changed_when_other_flow_logs_were_deleted():
-    client = Mock()
-    client.delete_flow_logs.return_value = {"Unsuccessful": [{"Error": {"Code": "Failed"}, "ResourceId": "fl-2"}]}
-    with (
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.delete_flow_logs(client, FakeModule({}), ["fl-1", "fl-2"])
-
-    assert raised.value.values["changed"] is True
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

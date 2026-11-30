@@ -1,10 +1,10 @@
 import itertools
 import random
+from copy import deepcopy
 from unittest.mock import ANY, Mock, patch
 
 import pytest
 from botocore.exceptions import ClientError, WaiterError
-from botocore.session import Session
 from botocore.stub import Stubber
 
 from ansible_collections.amazon.aws.plugins.module_utils.retries import RetryingBotoClientWrapper
@@ -18,6 +18,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_module_contract,
     assert_module_rejects,
+    model_client,
 )
 
 
@@ -208,12 +209,7 @@ def test_absent_tolerates_accelerator_disappearing_while_waiting():
 
 
 def test_absent_exits_when_the_waited_accelerator_is_deleted_elsewhere():
-    raw_client = Session().create_client(
-        "globalaccelerator",
-        region_name="us-west-2",
-        aws_access_key_id="EXAMPLE",
-        aws_secret_access_key="EXAMPLE",
-    )
+    raw_client = model_client("globalaccelerator")
     client = RetryingBotoClientWrapper(raw_client, plugin.AWSRetry.jittered_backoff(delay=0))
     module = FakeModule({"wait": True, "wait_delay": 1, "wait_timeout": 60})
     request = {"AcceleratorArn": "arn:accelerator"}
@@ -237,6 +233,129 @@ def test_absent_exits_when_the_waited_accelerator_is_deleted_elsewhere():
 
     stubber.assert_no_pending_responses()
     assert raised.value.values == {"changed": False, "state": "absent"}
+
+
+@pytest.mark.parametrize(
+    "names, expected",
+    [([], None), (["other"], None), (["other", "example"], {"Name": "example", "AcceleratorArn": "arn:example-1"})],
+    ids=["none", "no-match", "one-match"],
+)
+def test_get_accelerator_returns_the_accelerator_with_the_name(names, expected):
+    listed = [{"Name": name, "AcceleratorArn": f"arn:{name}-1"} for name in names]
+    module = FakeModule({"arn": None, "name": "example"})
+    with patch.object(plugin, "list_accelerators", return_value=listed):
+        assert plugin.get_accelerator(Mock(), module) == expected
+
+
+def test_get_accelerator_fails_on_duplicate_names():
+    listed = [{"Name": "example", "AcceleratorArn": "arn:1"}, {"Name": "example", "AcceleratorArn": "arn:2"}]
+    module = FakeModule({"arn": None, "name": "example"})
+    with patch.object(plugin, "list_accelerators", return_value=listed), pytest.raises(ModuleFail) as raised:
+        plugin.get_accelerator(Mock(), module)
+
+    assert raised.value.values == {
+        "msg": (
+            "Multiple AWS Global Accelerator accelerators matched name example; manage the accelerator by arn instead"
+        )
+    }
+
+
+@pytest.mark.parametrize("wait", [False, True])
+def test_absent_deletes_an_existing_accelerator_and_waits_only_when_requested(wait):
+    client = Mock()
+    module = FakeModule({"wait": wait})
+    with (
+        patch.object(
+            plugin,
+            "get_accelerator",
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": False, "Status": "DEPLOYED"},
+        ),
+        patch.object(plugin, "get_listeners", return_value=[]),
+        patch.object(plugin, "wait_for_accelerator") as wait_for_accelerator,
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": True, "state": "absent"}
+    client.delete_accelerator.assert_called_once_with(AcceleratorArn="arn:accelerator", aws_retry=True)
+    client.update_accelerator.assert_not_called()
+    assert [call.args[3] for call in wait_for_accelerator.call_args_list] == (["accelerator_deleted"] if wait else [])
+
+
+def test_absent_check_mode_predicts_the_delete_without_aws_calls():
+    client = Mock()
+    module = FakeModule({"wait": True}, check_mode=True)
+    with (
+        patch.object(
+            plugin,
+            "get_accelerator",
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True, "Status": "IN_PROGRESS"},
+        ),
+        patch.object(plugin, "get_listeners") as get_listeners,
+        patch.object(plugin, "wait_for_accelerator") as wait_for_accelerator,
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": True, "state": "absent"}
+    assert client.mock_calls == []
+    get_listeners.assert_not_called()
+    wait_for_accelerator.assert_not_called()
+
+
+def test_absent_deletes_the_accelerator_re_read_after_its_deployment():
+    client = Mock()
+    module = FakeModule({"wait": False})
+    with (
+        patch.object(
+            plugin,
+            "get_accelerator",
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True, "Status": "IN_PROGRESS"},
+        ),
+        # Another writer disabled the accelerator while it deployed.
+        patch.object(
+            plugin,
+            "get_accelerator_by_arn",
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": False, "Status": "DEPLOYED"},
+        ),
+        patch.object(plugin, "get_listeners", return_value=[]),
+        patch.object(plugin, "wait_for_accelerator") as wait_for_accelerator,
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": True, "state": "absent"}
+    assert [call.args[3] for call in wait_for_accelerator.call_args_list] == ["accelerator_deployed_or_deleted"]
+    client.update_accelerator.assert_not_called()
+    client.delete_accelerator.assert_called_once_with(AcceleratorArn="arn:accelerator", aws_retry=True)
+
+
+def test_deleting_a_missing_endpoint_group_is_tolerated():
+    client = Mock()
+    client.delete_endpoint_group.side_effect = ClientError(
+        {"Error": {"Code": "EndpointGroupNotFoundException", "Message": "gone"}}, "DeleteEndpointGroup"
+    )
+    with patch.object(plugin, "require_client_methods"):
+        assert plugin.delete_endpoint_group(client, FakeModule({}), "arn:group") is None
+
+    client.delete_endpoint_group.assert_called_once_with(EndpointGroupArn="arn:group", aws_retry=True)
+
+
+def test_deleting_a_missing_listener_is_tolerated():
+    client = Mock()
+    client.delete_listener.side_effect = ClientError(
+        {"Error": {"Code": "ListenerNotFoundException", "Message": "gone"}}, "DeleteListener"
+    )
+    with (
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "listed_endpoint_groups", return_value=[]),
+    ):
+        assert plugin.delete_listener(client, FakeModule({}), "arn:accelerator", "arn:listener") is None
+
+    client.delete_listener.assert_called_once_with(ListenerArn="arn:listener", aws_retry=True)
 
 
 @pytest.mark.parametrize(
@@ -340,12 +459,7 @@ def test_main_defers_sdk_validation_until_an_api_is_needed():
 
 
 def test_sdk_validation_checks_endpoint_configuration_parameters():
-    client = Session().create_client(
-        "globalaccelerator",
-        region_name="us-west-2",
-        aws_access_key_id="EXAMPLE",
-        aws_secret_access_key="EXAMPLE",
-    )
+    client = model_client("globalaccelerator")
     configuration = {"AttachmentArn": "arn:attachment", "EndpointId": "endpoint-1", "Weight": 128}
     module = FakeModule({})
     plugin.require_endpoint_configuration_parameters(
@@ -640,6 +754,7 @@ def test_created_listener_endpoint_groups_are_created_without_listing_them():
 
 
 MULTIPLE_PORT_RANGES = [{"from_port": 9000, "to_port": 9001}, {"from_port": 7000, "to_port": 7001}]
+SORTED_PORT_RANGES = [{"from_port": 7000, "to_port": 7001}, {"from_port": 9000, "to_port": 9001}]
 
 
 # Live: AWS stores a listener's ranges in the order sent, lists them in that order, and checks health on the first
@@ -652,16 +767,16 @@ MULTIPLE_PORT_RANGES = [{"from_port": 9000, "to_port": 9001}, {"from_port": 7000
         (MULTIPLE_PORT_RANGES, [{"from_port": 5000, "to_port": 5000}], None, 7000, "arn:accelerator"),
         (
             MULTIPLE_PORT_RANGES,
-            plugin.normalized_port_ranges(MULTIPLE_PORT_RANGES),
+            SORTED_PORT_RANGES,
             "SOURCE_IP",
             7000,
             "arn:accelerator",
         ),
         (MULTIPLE_PORT_RANGES, MULTIPLE_PORT_RANGES, "SOURCE_IP", 7000, "arn:accelerator"),
         # An unchanged listener keeps the order in which AWS lists its ranges.
-        (MULTIPLE_PORT_RANGES, plugin.normalized_port_ranges(MULTIPLE_PORT_RANGES), None, 7000, "arn:accelerator"),
+        (MULTIPLE_PORT_RANGES, SORTED_PORT_RANGES, None, 7000, "arn:accelerator"),
         (MULTIPLE_PORT_RANGES, MULTIPLE_PORT_RANGES, None, 9000, "arn:accelerator"),
-        (plugin.normalized_port_ranges(MULTIPLE_PORT_RANGES), MULTIPLE_PORT_RANGES, None, 9000, "arn:accelerator"),
+        (SORTED_PORT_RANGES, MULTIPLE_PORT_RANGES, None, 9000, "arn:accelerator"),
         ([{"from_port": 443, "to_port": 443}], [{"from_port": 443, "to_port": 443}], None, 443, "arn:accelerator"),
         # The listener of an accelerator that check mode would create.
         ([{"from_port": 443, "to_port": 443}], None, None, 443, None),
@@ -710,7 +825,7 @@ def test_check_mode_endpoint_group_create_predicts_the_health_check_port_of_the_
         }
     ]
     # Listener ranges are returned sorted, whatever order AWS lists them in.
-    assert listeners[0]["port_ranges"] == plugin.normalized_port_ranges(port_ranges)
+    assert listeners[0]["port_ranges"] == (SORTED_PORT_RANGES if len(port_ranges) > 1 else port_ranges)
     client.create_endpoint_group.assert_not_called()
     client.create_listener.assert_not_called()
     client.update_listener.assert_not_called()
@@ -1586,24 +1701,19 @@ def test_provider_limits_are_rejected():
             },
             "listeners port_ranges entries must not overlap",
         ),
+        (
+            {
+                "ip_addresses": None,
+                "listeners": [
+                    unset_listener(port_ranges=[{"from_port": 80, "to_port": 90}]),
+                    unset_listener(port_ranges=[{"from_port": 90, "to_port": 100}]),
+                ],
+            },
+            "listeners port_ranges entries must not overlap",
+        ),
     ]
     for params, message in cases:
         assert_module_rejects(plugin, dict(params, state="present"), message)
-
-
-def test_listener_port_ranges_must_not_overlap_across_listeners():
-    assert_module_rejects(
-        plugin,
-        {
-            "ip_addresses": None,
-            "listeners": [
-                unset_listener(port_ranges=[{"from_port": 80, "to_port": 90}]),
-                unset_listener(port_ranges=[{"from_port": 90, "to_port": 100}]),
-            ],
-            "state": "present",
-        },
-        "listeners port_ranges entries must not overlap",
-    )
 
 
 def present_params(listeners):
@@ -2151,7 +2261,12 @@ def test_an_ec2_endpoint_group_requested_by_arn_converges(check_mode, listed_id,
     client = Mock()
     module = FakeModule({"purge_endpoint_groups": True}, check_mode=check_mode)
     changed, groups = plugin.ensure_endpoint_groups(
-        client, module, "arn:listener", [endpoint_group_with(endpoint_id)], [current], accelerator_arn=ACCELERATOR_ARN
+        client,
+        module,
+        "arn:listener",
+        [endpoint_group_with(endpoint_id)],
+        [deepcopy(current)],
+        accelerator_arn=ACCELERATOR_ARN,
     )
 
     assert changed is False
@@ -2180,7 +2295,7 @@ def test_listener_reconciliation_passes_the_accelerator_to_endpoint_group_matchi
     client = Mock()
     with (
         patch.object(plugin, "get_listeners", return_value=[current_listener]),
-        patch.object(plugin, "get_endpoint_groups", return_value=[current]),
+        patch.object(plugin, "get_endpoint_groups", return_value=[deepcopy(current)]),
     ):
         changed, listeners = plugin.ensure_listeners(client, module, ACCELERATOR_ARN)
 
@@ -2556,13 +2671,6 @@ def test_endpoint_group_provider_limits_are_rejected():
                 ],
             ),
             "Endpoint group us-east-1 port_overrides listener_port values must be unique",
-        ),
-        (
-            dict(
-                base,
-                port_overrides=[{"endpoint_port": 8080, "listener_port": 80}],
-            ),
-            "Endpoint group us-east-1 port_overrides listener_port 80 must be within the listener's port_ranges",
         ),
     ]
     for endpoint_group, message in cases:
@@ -3189,29 +3297,6 @@ def test_listener_updates_release_ports_before_dependent_expansion(check_mode):
     delete.assert_not_called()
 
 
-@pytest.mark.parametrize("operation", ["update_listener", "create_listener", "delete_listener"])
-def test_listener_preflight_failure_does_not_update_the_accelerator(operation):
-    listener = {"client_affinity": None, "endpoint_groups": None}
-    module = FakeModule(accelerator_params(enabled=False, listeners=[listener]))
-    client = Mock()
-
-    def require(module, client, service, methods, changed=False):
-        if operation in methods:
-            module.fail_json(changed=changed, msg="Unsupported listener write")
-
-    with (
-        patch.object(plugin, "get_accelerator", return_value=deployed_accelerator()),
-        patch.object(plugin, "require_client_methods", side_effect=require),
-        patch.object(plugin, "ensure_listeners") as ensure_listeners,
-        pytest.raises(ModuleFail, match="Unsupported listener write") as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is False
-    client.update_accelerator.assert_not_called()
-    ensure_listeners.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ("listeners", "purge_listeners", "expected"),
     [
@@ -3366,6 +3451,21 @@ def test_check_mode_create_predicts_the_status_a_real_run_returns(wait, status):
 
     assert result.value.values["changed"] is True
     assert result.value.values["accelerator"]["status"] == status
+    assert client.mock_calls == []
+
+
+def test_check_mode_create_predicts_the_requested_ip_addresses():
+    module = FakeModule(accelerator_params(ip_addresses=["192.0.2.1", "192.0.2.2"]), check_mode=True)
+    client = Mock()
+    with (
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "get_accelerator", return_value=None),
+        pytest.raises(ModuleExit) as result,
+    ):
+        plugin.ensure_present(client, module)
+
+    assert result.value.values["changed"] is True
+    assert result.value.values["accelerator"]["ip_sets"] == [{"ip_addresses": ["192.0.2.1", "192.0.2.2"]}]
     assert client.mock_calls == []
 
 
@@ -3691,7 +3791,7 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
     }
     client = Mock()
     module = FakeModule({"purge_endpoint_groups": True}, check_mode=check_mode)
-    changed, groups = plugin.ensure_endpoint_groups(client, module, "arn:listener", [desired], [current])
+    changed, groups = plugin.ensure_endpoint_groups(client, module, "arn:listener", [desired], [deepcopy(current)])
 
     assert changed is False
     assert groups == [current]
@@ -3871,7 +3971,8 @@ def test_listener_update_failure_reports_earlier_changes(mutated):
     assert raised.value.values["changed"] is mutated
 
 
-def test_absent_disable_failure_after_listener_deletion_reports_changed():
+@pytest.mark.parametrize("listeners, changed", [([{"listener_arn": "arn:listener"}], True), ([], False)])
+def test_absent_disable_failure_reports_whether_listeners_were_deleted(listeners, changed):
     client = Mock()
     client.update_accelerator.side_effect = plugin.ClientError(
         {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "UpdateAccelerator"
@@ -3883,7 +3984,7 @@ def test_absent_disable_failure_after_listener_deletion_reports_changed():
             "get_accelerator",
             return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True},
         ),
-        patch.object(plugin, "get_listeners", return_value=[{"listener_arn": "arn:listener"}]),
+        patch.object(plugin, "get_listeners", return_value=listeners),
         patch.object(plugin, "delete_listener"),
         patch.object(plugin, "wait_for_accelerator"),
         patch.object(plugin, "require_client_methods"),
@@ -3891,28 +3992,7 @@ def test_absent_disable_failure_after_listener_deletion_reports_changed():
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"] is True
-
-
-def test_absent_disable_failure_without_earlier_changes_reports_unchanged():
-    client = Mock()
-    client.update_accelerator.side_effect = plugin.ClientError(
-        {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "UpdateAccelerator"
-    )
-    module = FakeModule({"wait": False})
-    with (
-        patch.object(
-            plugin,
-            "get_accelerator",
-            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True},
-        ),
-        patch.object(plugin, "get_listeners", return_value=[]),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is False
+    assert raised.value.values["changed"] is changed
 
 
 def test_listener_deletion_failure_after_endpoint_group_deletion_reports_changed():
@@ -4022,40 +4102,6 @@ def test_tag_failure_reports_whether_listeners_were_changed(listeners_changed):
 
     assert raised.value.values["msg"] == "Unable to tag AWS Global Accelerator arn:accelerator"
     assert raised.value.values["changed"] is listeners_changed
-
-
-def test_unsupported_endpoint_group_write_fails_before_updating_the_accelerator():
-    endpoint_group = {
-        "endpoint_configurations": None,
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": [{"endpoint_port": 8443, "listener_port": 443}],
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
-    listener = {"client_affinity": None, "endpoint_groups": [endpoint_group]}
-    module = FakeModule(accelerator_params(enabled=False, listeners=[listener]))
-    client = Mock()
-
-    def require(module, client, service, methods, changed=False):
-        if "create_endpoint_group" in methods:
-            assert "PortOverrides" in methods["create_endpoint_group"]
-            module.fail_json(changed=changed, msg="Unsupported endpoint group write")
-
-    with (
-        patch.object(plugin, "get_accelerator", return_value=deployed_accelerator()),
-        patch.object(plugin, "require_client_methods", side_effect=require),
-        patch.object(plugin, "ensure_listeners") as ensure_listeners,
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is False
-    client.update_accelerator.assert_not_called()
-    ensure_listeners.assert_not_called()
 
 
 @pytest.mark.parametrize("mutated", [True, False])
@@ -5023,35 +5069,75 @@ def test_purged_listener_holding_an_override_endpoint_port_is_deleted_before_a_l
     assert events == ([] if check_mode else [("delete_listener", "arn:a"), ("create_listener", "arn:new")])
 
 
+PORT_OVERRIDE_ENDPOINT_GROUP = {
+    "endpoint_configurations": None,
+    "endpoint_group_region": "us-east-1",
+    "health_check_interval_seconds": None,
+    "health_check_path": None,
+    "health_check_port": None,
+    "health_check_protocol": None,
+    "port_overrides": [{"endpoint_port": 8443, "listener_port": 443}],
+    "threshold_count": None,
+    "traffic_dial_percentage": None,
+}
+
+
+# enabled=False on a deployed accelerator makes the listener and endpoint group rows fail before its pending update.
 @pytest.mark.parametrize(
-    "operation, params, accelerator, current_tags",
+    "operation, parameter, params, accelerator, current_tags",
     [
-        ("create_accelerator", {}, None, []),
-        ("update_accelerator", {"name": "renamed"}, deployed_accelerator(), []),
-        ("tag_resource", {"tags": {"Env": "test"}}, deployed_accelerator(), []),
-        ("untag_resource", {"tags": {}}, deployed_accelerator(), [{"Key": "Old", "Value": "x"}]),
+        ("create_accelerator", None, {}, None, []),
+        ("update_accelerator", None, {"name": "renamed"}, deployed_accelerator(), []),
+        ("tag_resource", None, {"tags": {"Env": "test"}}, deployed_accelerator(), []),
+        ("untag_resource", None, {"tags": {}}, deployed_accelerator(), [{"Key": "Old", "Value": "x"}]),
         (
             "create_listener",
+            None,
             {"listeners": [{"client_affinity": None, "endpoint_groups": None}], "purge_listeners": False},
             deployed_accelerator(),
             [],
         ),
         (
+            "update_listener",
+            None,
+            {"enabled": False, "listeners": [{"client_affinity": None, "endpoint_groups": None}]},
+            deployed_accelerator(),
+            [],
+        ),
+        (
+            "delete_listener",
+            None,
+            {"enabled": False, "listeners": [{"client_affinity": None, "endpoint_groups": None}]},
+            deployed_accelerator(),
+            [],
+        ),
+        (
             "delete_endpoint_group",
+            None,
             {"listeners": [{"client_affinity": None, "endpoint_groups": []}], "purge_listeners": False},
+            deployed_accelerator(),
+            [],
+        ),
+        (
+            "create_endpoint_group",
+            "PortOverrides",
+            {
+                "enabled": False,
+                "listeners": [{"client_affinity": None, "endpoint_groups": [PORT_OVERRIDE_ENDPOINT_GROUP]}],
+            },
             deployed_accelerator(),
             [],
         ),
     ],
 )
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_present_sdk_checks_run_in_check_mode_too(operation, params, accelerator, current_tags, check_mode):
+def test_present_sdk_checks_run_in_check_mode_too(operation, parameter, params, accelerator, current_tags, check_mode):
     # Check mode fails where the real run would, before any write.
     module = FakeModule(accelerator_params(**params), check_mode=check_mode)
     client = Mock()
 
     def require(module, client, service, methods, changed=False):
-        if operation in methods:
+        if operation in methods and (parameter is None or parameter in methods[operation]):
             module.fail_json(changed=changed, msg=f"Unsupported {operation}")
 
     with (

@@ -309,7 +309,7 @@ def main():
 
     module.exit_json(
         changed=False,
-        format_version=response.get("FormatVersion", format_version),
+        format_version=response["FormatVersion"],
         products=products,
         service_code=service_code,
     )

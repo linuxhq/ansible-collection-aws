@@ -82,9 +82,9 @@ def test_empty_results_only_require_entity_list_operations():
         plugin.main()
 
     assert [call.args[3] for call in require_methods.call_args_list] == [
-        {"list_groups": ("Marker", "MaxItems")},
-        {"list_roles": ("Marker", "MaxItems")},
-        {"list_users": ("Marker", "MaxItems")},
+        {"list_groups": ("Marker",)},
+        {"list_roles": ("Marker",)},
+        {"list_users": ("Marker",)},
     ]
 
 
@@ -162,7 +162,7 @@ def test_unmatched_policy_name_does_not_require_get_operation():
         module,
         client,
         "IAM",
-        {"list_user_policies": ("UserName", "Marker", "MaxItems")},
+        {"list_user_policies": ("UserName", "Marker")},
     )
 
 
@@ -189,7 +189,7 @@ def test_role_policies_use_the_role_operations():
     query.assert_called_once_with(client, "list_role_policies", RoleName="app")
     client.get_role_policy.assert_called_once_with(RoleName="app", PolicyName="main", aws_retry=True)
     assert [call.args[3] for call in require_methods.call_args_list] == [
-        {"list_role_policies": ("RoleName", "Marker", "MaxItems")},
+        {"list_role_policies": ("RoleName", "Marker")},
         {"get_role_policy": ("RoleName", "PolicyName")},
     ]
 

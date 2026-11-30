@@ -26,5 +26,5 @@ def test_returns_aliases_from_query():
     ):
         plugin.main()
 
-    assert require_client_methods.call_args.args[3]["list_account_aliases"] == ("Marker", "MaxItems")
+    assert require_client_methods.call_args.args[3]["list_account_aliases"] == ("Marker",)
     assert raised.value.values["account_aliases"] == ["main"]
