@@ -613,6 +613,11 @@ def main():
         while time.monotonic() < deadline:
             msg = f"Unable to get AWS Systems Manager command {command_id}"
             commands = query_list(module, client, "list_commands", "Commands", msg, changed=True, CommandId=command_id)
+            if not commands:
+                # Run Command may not expose a newly submitted command immediately.
+                sleep_until_next_poll(module, deadline)
+                continue
+
             invocations = query_list(
                 module,
                 client,
@@ -623,11 +628,6 @@ def main():
                 CommandId=command_id,
                 Details=True,
             )
-            if not commands:
-                # Run Command may not expose a newly submitted command immediately.
-                sleep_until_next_poll(module, deadline)
-                continue
-
             command = commands[0]
             command_status = command.get("Status")
             # AWS can expose an invocation before populating its status, so a missing status is polled again.

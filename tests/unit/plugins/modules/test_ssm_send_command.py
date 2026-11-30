@@ -449,7 +449,6 @@ def test_ssm_wait_tolerates_initially_invisible_command():
     module = FakeModule(send_params(wait=True), client=client)
     responses = [
         {"Commands": []},
-        {"CommandInvocations": []},
         {"Commands": [{"CommandId": "command-1", "Status": "Success", "TargetCount": 1}]},
         {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
     ]
@@ -463,8 +462,12 @@ def test_ssm_wait_tolerates_initially_invisible_command():
         plugin.main()
 
     client.send_command.assert_called_once()
-    # Each poll lists the command and its invocations; the first poll finds neither and sleeps once.
-    assert query.call_count == 4
+    # Invocations are listed only once the command is visible; the first poll finds no command and sleeps once.
+    assert [call.args[1] for call in query.call_args_list] == [
+        "list_commands",
+        "list_commands",
+        "list_command_invocations",
+    ]
     mocked_time.sleep.assert_called_once()
 
 
@@ -478,15 +481,15 @@ def test_ssm_invisible_command_still_times_out():
         patch.object(
             sdk,
             "paginated_query_with_retries",
-            side_effect=[
-                {"Commands": []},
-                {"CommandInvocations": []},
-            ],
-        ),
+            side_effect=[{"Commands": []}],
+        ) as query,
         patch_time(0, 1, 2, 11),
         pytest.raises(ModuleFail) as result,
     ):
         plugin.main()
+
+    # Invocations of a command that never became visible are not listed.
+    assert [call.args[1] for call in query.call_args_list] == ["list_commands"]
 
     assert result.value.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
     assert result.value.values["changed"] is True

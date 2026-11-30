@@ -611,6 +611,13 @@ def ensure_absent(client, module):
             if not current or current["Status"] == "DELETING":
                 exit_result(module, False, None)
 
+        # Every write is checked before the first one, so an older botocore fails without modifying anything.
+        methods = {"delete_pool": ("PoolId",)}
+        if current["DeletionProtectionEnabled"]:
+            methods["update_pool"] = ("DeletionProtectionEnabled", "PoolId")
+
+        require_client_methods(module, client, "Pinpoint SMS Voice V2", methods)
+
         if current["DeletionProtectionEnabled"]:
             # Only a protected pool is written before DeletePool; an unprotected one fails there unchanged.
             require_no_notify_configurations(client, module, current)
@@ -938,21 +945,22 @@ def main():
         if module.params["iso_country_code"] is not None:
             create_parameters += ("IsoCountryCode",)
 
-        methods["create_pool"] = create_parameters
+        if module.params["pool_id"] is None:
+            methods["create_pool"] = create_parameters
+
         methods["list_pool_origination_identities"] = ("PoolId", "NextToken")
         methods["list_tags_for_resource"] = ("ResourceArn",)
         if module.params["pool_id"] is not None or module.params["tags"] is not None:
             methods["tag_resource"] = ("ResourceArn", "Tags")
 
-        methods["update_pool"] = ("DeletionProtectionEnabled", "PoolId")
+        if module.params["deletion_protection_enabled"] is not None:
+            methods["update_pool"] = ("DeletionProtectionEnabled", "PoolId")
+
         if module.params["tags"] is not None and module.params["purge_tags"]:
             methods["untag_resource"] = ("ResourceArn", "TagKeys")
 
-    if state == "absent":
-        methods["delete_pool"] = ("PoolId",)
-        methods["update_pool"] = ("DeletionProtectionEnabled", "PoolId")
-        if module.params["pool_id"] is None:
-            methods["list_tags_for_resource"] = ("ResourceArn",)
+    if state == "absent" and module.params["pool_id"] is None:
+        methods["list_tags_for_resource"] = ("ResourceArn",)
 
     require_client_methods(module, client, "Pinpoint SMS Voice V2", methods)
 

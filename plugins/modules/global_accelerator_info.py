@@ -377,7 +377,7 @@ def main():
                 msg=f"Unable to list AWS Global Accelerator listeners for {accelerator_arn}",
             )
 
-        listeners = response.get("Listeners", [])
+        listeners = response["Listeners"]
 
         available_listeners = []
         for listener in listeners:
@@ -402,7 +402,7 @@ def main():
                     msg=f"Unable to list AWS Global Accelerator endpoint groups for {listener_arn}",
                 )
 
-            listener["EndpointGroups"] = response.get("EndpointGroups", [])
+            listener["EndpointGroups"] = response["EndpointGroups"]
             available_listeners.append(listener)
 
         accelerator["Listeners"] = available_listeners

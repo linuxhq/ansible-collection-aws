@@ -7,7 +7,6 @@ from botocore.waiter import Waiter, WaiterModel
 
 from ansible_collections.amazon.aws.plugins.module_utils.retries import RetryingBotoClientWrapper
 
-from ansible_collections.linuxhq.aws.plugins.module_utils import tags
 from ansible_collections.linuxhq.aws.plugins.module_utils import wait as wait_utils
 from ansible_collections.linuxhq.aws.plugins.modules import ec2_vpc_prefix_list as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules import utils
@@ -356,7 +355,7 @@ def test_present_entries_must_be_unique_and_fit():
 def test_empty_entries_reach_ec2(check_mode):
     # Live: EC2 creates a prefix list without entries, and a modify may remove every entry.
     client = Mock()
-    module = FakeModule(main_params(entries=[], max_entries=1), check_mode=check_mode, client=client)
+    module = FakeModule(present_params([], max_entries=1, wait=True), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -378,7 +377,7 @@ def test_empty_entries_reach_ec2(check_mode):
 )
 def test_inputs_that_would_fail_after_a_write_are_rejected_before_aws(overrides, message):
     # A zero size fails only in the resize, after the entries of an existing prefix list are removed.
-    module = FakeModule(main_params(**overrides), client=Mock())
+    module = FakeModule(dict(present_params(wait=True), **overrides), client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "ensure_present") as ensure_present,
@@ -424,26 +423,27 @@ def test_empty_entries_remove_every_entry_of_an_existing_prefix_list():
     assert raised.value.values["prefix_list"]["entries"] == []
 
 
-def main_params(**overrides):
-    params = {
-        "address_family": "IPv4",
-        "entries": [{"cidr": "192.0.2.0/24"}],
-        "max_entries": None,
-        "name": "main",
-        "purge_tags": True,
-        "state": "present",
-        "tags": None,
-        "wait": True,
-    }
-    params.update(overrides)
-    return params
+def present_params(entries=None, **overrides):
+    return dict(
+        {
+            "address_family": "IPv4",
+            "entries": [{"cidr": "192.0.2.0/24"}] if entries is None else entries,
+            "max_entries": None,
+            "name": "main",
+            "purge_tags": True,
+            "state": "present",
+            "tags": None,
+            "wait": False,
+        },
+        **overrides,
+    )
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize("name", ["", " "])
 def test_absent_with_a_blank_name_still_looks_up_the_prefix_list(name, check_mode):
     client = Mock()
-    module = FakeModule(main_params(name=name, state="absent"), check_mode=check_mode, client=client)
+    module = FakeModule(present_params(name=name, state="absent", wait=True), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -1022,20 +1022,6 @@ def prefix_list(**overrides):
     )
 
 
-def present_params(entries, **overrides):
-    return dict(
-        {
-            "address_family": "IPv4",
-            "entries": entries,
-            "name": "main",
-            "purge_tags": True,
-            "tags": None,
-            "wait": False,
-        },
-        **overrides,
-    )
-
-
 def cidrs(start, count):
     return [{"cidr": f"10.{index // 256}.{index % 256}.0/24"} for index in range(start, start + count)]
 
@@ -1126,7 +1112,7 @@ BLANK_TEXT = [
 
 def run_present_main(params, current, described_entries, check_mode=False, client=None):
     """Run main() through ensure_present for a prefix list that get_current reads; return the result and mocks."""
-    module = FakeModule(main_params(**dict({"wait": False}, **params)), check_mode=check_mode, client=client or Mock())
+    module = FakeModule(present_params(**params), check_mode=check_mode, client=client or Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -1235,7 +1221,7 @@ def test_create_sends_and_predicts_descriptions_and_tag_values_as_ec2_stores_the
 def test_blank_tag_keys_are_rejected_before_any_aws_call(key, check_mode):
     # Live: EC2 rejects them (InvalidParameterValue), after any entry or size change of the same run.
     client = Mock()
-    module = FakeModule(main_params(tags={key: "x"}), check_mode=check_mode, client=client)
+    module = FakeModule(present_params(tags={key: "x"}, wait=True), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(module, "client") as connect,
@@ -1490,7 +1476,9 @@ def test_create_failed_prefix_list_failure_includes_the_state_message():
     module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}]))
     current = prefix_list(State="create-failed", StateMessage="Unable to create the prefix list.")
     with (
-        patch.object(plugin, "get_current", return_value=(current, [])),
+        patch.object(plugin, "get_customer_managed_prefix_list_by_name", return_value=current),
+        patch.object(plugin, "require_client_methods") as require,
+        patch.object(plugin, "query_list") as query,
         patch.object(plugin, "modify_prefix_list") as modify,
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1500,6 +1488,9 @@ def test_create_failed_prefix_list_failure_includes_the_state_message():
         "EC2 VPC managed prefix list pl-1 failed to create (Unable to create the prefix list.). "
         "Remove it with state=absent before creating it again."
     )
+    # The entries of a list that failed to create are not read.
+    require.assert_not_called()
+    query.assert_not_called()
     modify.assert_not_called()
 
 
@@ -1585,7 +1576,6 @@ def test_tag_failure_reports_whether_entries_were_modified(description, changed)
         ),
         patch.object(plugin, "modify_prefix_list", return_value=prefix_list(Version=2)) as modify,
         patch.object(plugin, "require_client_methods"),
-        patch.object(tags, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module, OWNER)
@@ -1593,6 +1583,33 @@ def test_tag_failure_reports_whether_entries_were_modified(description, changed)
     assert raised.value.values["msg"] == "Unable to tag EC2 VPC managed prefix list pl-1"
     assert raised.value.values["changed"] is changed
     assert modify.called is changed
+
+
+@pytest.mark.parametrize(
+    ("tags", "purge_tags", "missing"),
+    [({"Env": "test"}, False, "create_tags"), ({}, True, "delete_tags")],
+)
+def test_missing_tag_method_fails_before_the_entries_change(tags, purge_tags, missing):
+    client = Mock()
+    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}], tags=tags, purge_tags=purge_tags))
+
+    def require(module, client, service, methods, changed=False):
+        if missing in methods:
+            module.fail_json(changed=changed, msg=f"Installed botocore does not support EC2 {missing}")
+
+    with (
+        patch.object(
+            plugin,
+            "get_current",
+            return_value=(prefix_list(Tags=[{"Key": "Old", "Value": "x"}]), [{"Cidr": "192.0.2.0/24"}]),
+        ),
+        patch.object(plugin, "require_client_methods", side_effect=require),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.ensure_present(client, module, OWNER)
+
+    assert raised.value.values == {"changed": False, "msg": f"Installed botocore does not support EC2 {missing}"}
+    client.modify_managed_prefix_list.assert_not_called()
 
 
 def failing_waiter(last_response=None):
@@ -1652,7 +1669,6 @@ def test_tag_deltas_after_update_without_wait_use_the_described_tags():
         ["Old"],
         "EC2 VPC managed prefix list",
         changed=True,
-        check_sdk=True,
     )
     assert result.value.values["prefix_list"]["tags"] == {"Env": "test", "Team": "net"}
 
@@ -1802,7 +1818,7 @@ def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():
 @pytest.mark.parametrize("key", ["aws:owner", "AWS:owner"])
 def test_reserved_tag_keys_fail_before_any_write(key, check_mode):
     # Live: EC2 rejects them in any letter case (InvalidParameterValue), after any entry or size change of the same run.
-    module = FakeModule(main_params(wait=False, tags={key: "me"}), check_mode=check_mode, client=Mock())
+    module = FakeModule(present_params(tags={key: "me"}), check_mode=check_mode, client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -1929,7 +1945,7 @@ def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated():
         return [current] if matched else []
 
     client = Mock()
-    module = FakeModule(main_params(name=name, wait=False), client=client)
+    module = FakeModule(present_params(name=name), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),

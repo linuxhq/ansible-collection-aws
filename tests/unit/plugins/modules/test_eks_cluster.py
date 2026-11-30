@@ -772,16 +772,26 @@ def test_failed_update_stops_waiting_with_update_details():
     assert raised.value.values["changed"] is True
 
 
+def test_cluster_waiter_polls_within_the_remaining_timeout():
+    # custom_waiter_config shortens the delay to 10 seconds for 31 seconds left and rounds its attempts up to 5.
+    waiter = Mock()
+    module = FakeModule({"name": "example", "wait_delay": 30, "wait_timeout": 31})
+    plugin.wait_for_cluster(Mock(get_waiter=Mock(return_value=waiter)), module, "cluster_active")
+
+    # The fourth poll starts 30 seconds in, the last one within the timeout.
+    waiter.wait.assert_called_once_with(name="example", WaiterConfig={"Delay": 10, "MaxAttempts": 4})
+
+
 def test_cluster_waiter_uses_requested_delay():
     waiter = Mock()
     client = Mock(get_waiter=Mock(return_value=waiter))
-    module = FakeModule({"name": "example", "wait_delay": 7, "wait_timeout": 20})
+    module = FakeModule({"name": "example", "wait_delay": 7, "wait_timeout": 70})
     plugin.wait_for_cluster(client, module, "cluster_active")
 
     client.get_waiter.assert_called_once_with("cluster_active")
     waiter.wait.assert_called_once_with(
         name="example",
-        WaiterConfig={"Delay": 7, "MaxAttempts": 3},
+        WaiterConfig={"Delay": 7, "MaxAttempts": 11},
     )
 
 
@@ -3905,7 +3915,7 @@ def test_update_waits_share_one_wait_timeout_budget():
 
     assert raised.value.values["msg"] == "Timed out waiting for AWS EKS cluster update update-2 for example"
     assert raised.value.values["changed"] is True
-    # The cluster waiter keeps its attempts arithmetic, bounded by the 70 seconds left after the first update.
+    # The cluster waiter is bounded by the 70 seconds left after the first update.
     assert attempts == [8]
     assert clock["now"] == 100
 

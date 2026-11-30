@@ -47,11 +47,30 @@ def described(document_format="JSON", **overrides):
     return values
 
 
+def described_document(current, default_version=None):
+    """Describe current, as DescribeDocument does, with its tags and the document's default version."""
+    return described(
+        DefaultVersion=default_version or current["DocumentVersion"],
+        DocumentVersion=current["DocumentVersion"],
+        Tags=current.get("Tags", []),
+    )
+
+
 def run_present(client, module, documents, description=None):
-    """Run ensure_present with get_document returning each document in turn and waits patched out."""
+    """Run ensure_present with get_document returning each document in turn and waits patched out.
+
+    Without a description, the first document read is described as the default version, with its tags.
+    """
+    if description is None and not callable(documents) and documents[0] is not None:
+        description = described_document(documents[0])
+
     reads = documents if callable(documents) else Mock(side_effect=list(documents))
     with (
-        patch.object(plugin, "describe_ssm_document", return_value=description),
+        patch.object(
+            plugin,
+            "describe_ssm_document",
+            **({"side_effect": description} if isinstance(description, list) else {"return_value": description}),
+        ),
         patch.object(plugin, "get_document", side_effect=reads) as get_document,
         patch.object(plugin, "wait_for_document") as wait_for_document,
         pytest.raises((ModuleExit, ModuleFail)) as raised,
@@ -284,24 +303,11 @@ def test_default_version_promotion_purges_tags_after_a_stale_refresh():
     assert result.values["document"]["tags"] == {"Name": "example"}
 
 
-@pytest.mark.parametrize("include_tags", [False, True])
-def test_get_document_reads_json_and_lists_tags_only_when_asked(include_tags):
+def test_get_document_reads_json():
     client = Mock()
     client.get_document.return_value = document({"schemaVersion": "2.2"}, ResponseMetadata={"RequestId": "1"})
-    client.list_tags_for_resource.return_value = {"TagList": [{"Key": "Name", "Value": "example"}]}
 
-    result = plugin.get_document(client, FakeModule(params()), include_tags=include_tags)
-
-    expected = document({"schemaVersion": "2.2"})
-    if include_tags:
-        expected["Tags"] = [{"Key": "Name", "Value": "example"}]
-        client.list_tags_for_resource.assert_called_once_with(
-            ResourceType="Document", ResourceId="example", aws_retry=True
-        )
-    else:
-        client.list_tags_for_resource.assert_not_called()
-
-    assert result == expected
+    assert plugin.get_document(client, FakeModule(params())) == document({"schemaVersion": "2.2"})
     client.get_document.assert_called_once_with(
         DocumentFormat="JSON", DocumentVersion="$LATEST", Name="example", aws_retry=True
     )
@@ -313,8 +319,7 @@ def test_get_document_returns_none_for_a_missing_document():
         {"Error": {"Code": "InvalidDocument", "Message": "missing"}}, "GetDocument"
     )
 
-    assert plugin.get_document(client, FakeModule(params()), include_tags=True) is None
-    client.list_tags_for_resource.assert_not_called()
+    assert plugin.get_document(client, FakeModule(params())) is None
 
 
 def test_update_refresh_reuses_tags_read_before_the_update():
@@ -322,11 +327,10 @@ def test_update_refresh_reuses_tags_read_before_the_update():
     client.update_document.return_value = {"DocumentDescription": {"DocumentVersion": "2"}}
     current = document({"schemaVersion": "1.2"}, Tags=[{"Key": "Name", "Value": "example"}])
     updated = document({"schemaVersion": "2.2"}, DocumentVersion="2")
-    result, _wait, get_document = run_present(client, FakeModule(params(tags={"Name": "example"})), [current, updated])
+    result, _wait, _get = run_present(client, FakeModule(params(tags={"Name": "example"})), [current, updated])
 
-    # Only the first read, of the current document, lists its tags.
-    assert get_document.call_args_list[0].kwargs["include_tags"] is True
-    assert not get_document.call_args_list[1].kwargs.get("include_tags")
+    # The tags are read once, with the description, and the refreshed document keeps them.
+    client.list_tags_for_resource.assert_not_called()
     assert result.values["document"]["tags"] == {"Name": "example"}
     client.add_tags_to_resource.assert_not_called()
     client.remove_tags_from_resource.assert_not_called()
@@ -462,9 +466,17 @@ def test_check_mode_predicts_a_created_document_as_a_real_create_returns_it(wait
 def test_transitional_document_is_waited_on_before_comparing(status):
     settling = document({"schemaVersion": "2.2"}, Status=status)
     active = document({"schemaVersion": "2.2"}, Status="Active")
-    result, wait_for_document, _get = run_present(Mock(), FakeModule(params()), [settling, active, active])
+    # The settled document is described again, for the tags and default version it has once it settles.
+    descriptions = [
+        described(DefaultVersion="1", DocumentVersion="1", Status=status, Tags=[]),
+        described(DefaultVersion="1", DocumentVersion="1", Tags=[{"Key": "Name", "Value": "example"}]),
+    ]
+    result, wait_for_document, _get = run_present(
+        Mock(), FakeModule(params(tags={"Name": "example"})), [settling, active, active], description=descriptions
+    )
 
     assert not result.values["changed"]
+    assert result.values["document"]["tags"] == {"Name": "example"}
     assert wait_for_document.call_args_list[0].args[2:] == ("active", "1")
 
 
@@ -540,16 +552,18 @@ def test_retry_recovers_failed_default_promotion(check_mode):
 
     module.check_mode = check_mode
 
-    def read_document(client, module, include_tags=False, document_version=None, changed=False):
-        return old if document_version == "$DEFAULT" else latest
-
-    result, _wait, _get = run_present(client, module, read_document)
+    # The update of version 2 succeeded, but version 1 is still the default.
+    result, _wait, _get = run_present(
+        client, module, lambda *args, **kwargs: latest, description=described_document(latest, default_version="1")
+    )
 
     assert client.update_document.call_count == 1
     assert client.update_document_default_version.call_count == (1 if check_mode else 2)
     assert result.values["changed"] is True
     if not check_mode:
-        result, _wait, _get = run_present(client, module, lambda *args, **kwargs: latest)
+        result, _wait, _get = run_present(
+            client, module, lambda *args, **kwargs: latest, description=described_document(latest)
+        )
 
         assert result.values["changed"] is False
         assert client.update_document_default_version.call_count == 2
@@ -671,9 +685,13 @@ def test_promotion_failure_without_update_reports_unchanged():
         {"Error": {"Code": "InvalidDocumentOperation", "Message": "no"}}, "UpdateDocumentDefaultVersion"
     )
     latest = document({"schemaVersion": "2.2"}, DocumentVersion="2")
-    result, _wait, _get = run_present(client, FakeModule(params()), [latest, document({"schemaVersion": "1.2"})])
+    result, _wait, _get = run_present(
+        client, FakeModule(params()), [latest], description=described_document(latest, default_version="1")
+    )
 
+    assert isinstance(result, ModuleFail)
     assert result.values["changed"] is False
+    client.update_document_default_version.assert_called_once_with(DocumentVersion="2", Name="example", aws_retry=True)
     client.update_document.assert_not_called()
 
 
@@ -953,11 +971,59 @@ def test_present_replaces_a_text_document_that_is_being_deleted(check_mode):
         client.create_document.assert_called_once()
 
 
+@pytest.mark.parametrize(("default_version", "promoted"), [("2", False), ("1", True)])
+def test_present_reads_tags_and_default_version_from_the_description(default_version, promoted):
+    # Live: DescribeDocument returns the document's tags and default version whatever version it describes.
+    content = {"schemaVersion": "2.2"}
+    tags = [{"Key": "Name", "Value": "example"}]
+    latest = document(content, DocumentVersion="2")
+    client = Mock(
+        describe_document=Mock(
+            return_value={"Document": described(DefaultVersion=default_version, DocumentVersion="2", Tags=tags)}
+        ),
+        get_document=Mock(return_value=latest),
+    )
+    with patch.object(plugin, "wait_for_document"), pytest.raises(ModuleExit) as raised:
+        plugin.ensure_present(client, FakeModule(params(content=content, tags={"Name": "example"})))
+
+    assert raised.value.values["changed"] is promoted
+    assert raised.value.values["document"]["tags"] == {"Name": "example"}
+    client.describe_document.assert_called_once_with(DocumentVersion="$LATEST", Name="example", aws_retry=True)
+    # The tags and the default version need no ListTagsForResource or GetDocument($DEFAULT) call.
+    client.list_tags_for_resource.assert_not_called()
+    assert [read.kwargs["DocumentVersion"] for read in client.get_document.call_args_list] == ["$LATEST"] * (
+        2 if promoted else 1
+    )
+    if promoted:
+        client.update_document_default_version.assert_called_once_with(
+            DocumentVersion="2", Name="example", aws_retry=True
+        )
+    else:
+        client.update_document_default_version.assert_not_called()
+
+
+def test_a_version_published_between_the_reads_is_described_again():
+    # Another writer publishes and promotes version 2 after version 1 is described and before the document is read.
+    content = {"schemaVersion": "2.2"}
+    latest = document(content, DocumentVersion="2")
+    descriptions = [
+        described(DefaultVersion="1", DocumentVersion="1", Tags=[]),
+        described(DefaultVersion="2", DocumentVersion="2", Tags=[]),
+    ]
+    client = Mock()
+    result, _wait, _get = run_present(client, FakeModule(params(content=content)), [latest], description=descriptions)
+
+    assert result.values["changed"] is False
+    client.update_document_default_version.assert_not_called()
+
+
 @pytest.mark.parametrize("document_format", ["JSON", "YAML"])
 def test_present_reads_json_and_yaml_documents_as_json(document_format):
     content = {"schemaVersion": "2.2"}
     client = Mock(
-        describe_document=Mock(return_value={"Document": described(document_format)}),
+        describe_document=Mock(
+            return_value={"Document": described(document_format, DefaultVersion="1", DocumentVersion="1")}
+        ),
         get_document=Mock(return_value=document(content)),
     )
     with pytest.raises(ModuleExit) as raised:

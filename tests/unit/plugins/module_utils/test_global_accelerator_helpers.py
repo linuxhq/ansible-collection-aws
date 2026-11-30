@@ -48,12 +48,6 @@ def test_list_accelerator_tags_reports_errors(error, missing_ok):
     assert raised.value.values == {"msg": f"Unable to list tags for AWS Global Accelerator {ARN}"}
 
 
-def test_list_accelerator_tags_defaults_to_no_tags():
-    client = Mock(list_tags_for_resource=Mock(return_value={}))
-
-    assert list_accelerator_tags(client, FakeModule({}), ARN) == []
-
-
 def test_list_accelerators_checks_the_sdk_and_lists_every_accelerator():
     accelerators = [{"AcceleratorArn": ARN, "Name": "example"}]
     client = Mock()

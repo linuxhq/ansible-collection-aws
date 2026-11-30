@@ -398,7 +398,10 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
     boto3_resource_to_ansible_dict,
 )
 
-from ansible_collections.linuxhq.aws.plugins.module_utils.filters import MAX_FILTER_VALUES_PER_REQUEST
+from ansible_collections.linuxhq.aws.plugins.module_utils.filters import (
+    MAX_FILTER_VALUES_PER_REQUEST,
+    MAX_FLOW_LOG_IDS_PER_REQUEST,
+)
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
     query_list,
     require_client_methods,
@@ -415,8 +418,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.validation import require_non_blank
 
-# The EC2 model documents 1000 IDs, but DeleteFlowLogs and DescribeFlowLogs return InternalError above 100.
-MAX_FLOW_LOG_IDS_PER_REQUEST = 100
 # EC2 rejects more resource IDs per CreateFlowLogs call.
 MAX_RESOURCE_IDS_PER_CREATE = 300
 MAX_TRANSIT_GATEWAY_RESOURCE_IDS_PER_CREATE = 25

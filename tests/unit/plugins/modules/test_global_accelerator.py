@@ -31,15 +31,7 @@ class FakeModule(utils.FakeModule):
 
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_listener_consolidation_releases_conflicting_ports_first(check_mode):
-    def listener(arn, port):
-        return {
-            "listener_arn": arn,
-            "protocol": "TCP",
-            "client_affinity": "NONE",
-            "port_ranges": [{"from_port": port, "to_port": port}],
-        }
-
-    current = [listener("arn:a", 80), listener("arn:b", 81), listener("arn:c", 90)]
+    current = [review_listener("arn:a", 80, 80), review_listener("arn:b", 81, 81), review_listener("arn:c", 90, 90)]
     desired = {
         "protocol": "TCP",
         "client_affinity": "NONE",
@@ -162,7 +154,7 @@ def test_absent_tolerates_accelerator_disappearing_during_delete(wait, listeners
         patch.object(
             plugin,
             "get_accelerator",
-            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": False},
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": False, "Status": "DEPLOYED"},
         ),
         patch.object(plugin, "get_listeners", return_value=listeners),
         patch.object(plugin, "delete_listener") as delete_listener,
@@ -221,11 +213,9 @@ def test_absent_exits_when_the_waited_accelerator_is_deleted_elsewhere():
             return_value={"AcceleratorArn": "arn:accelerator", "Enabled": False, "Status": "IN_PROGRESS"},
         ),
         patch.object(plugin, "require_client_methods"),
-        patch("botocore.waiter.time.sleep"),
         pytest.raises(ModuleExit) as raised,
     ):
-        # Another run deletes the accelerator while this one waits for it to deploy.
-        stubber.add_response("describe_accelerator", {"Accelerator": {"Status": "IN_PROGRESS"}}, request)
+        # Another run deleted the accelerator before the wait for it to deploy polls it, and it is not read back.
         for _call in range(2):
             stubber.add_client_error("describe_accelerator", "AcceleratorNotFoundException", expected_params=request)
 
@@ -413,17 +403,7 @@ def test_listeners_keep_the_listed_port_range_order():
 
 
 def test_main_defers_sdk_validation_until_an_api_is_needed():
-    endpoint_group = {
-        "endpoint_configurations": None,
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+    endpoint_group = unset_endpoint_group(endpoint_group_region="us-east-1")
     module = Mock(
         params={
             "arn": None,
@@ -594,23 +574,18 @@ def test_endpoint_group_comparison_ignores_unmanaged_fields():
         "health_check_port": 443,
         "port_overrides": [{"listener_port": 80, "endpoint_port": 8080}],
     }
-    desired = {
-        "endpoint_configurations": [
+    desired = unset_endpoint_group(
+        endpoint_configurations=[
             {
                 "endpoint_id": "endpoint-1",
                 "weight": 128,
                 "client_ip_preservation_enabled": None,
             }
         ],
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": 443,
-        "health_check_protocol": None,
-        "port_overrides": [{"listener_port": 80, "endpoint_port": 8080}],
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+        endpoint_group_region="us-east-1",
+        health_check_port=443,
+        port_overrides=[{"listener_port": 80, "endpoint_port": 8080}],
+    )
 
     assert not plugin.endpoint_group_requires_update(current, desired)
     desired["health_check_port"] = 80
@@ -831,40 +806,6 @@ def test_check_mode_endpoint_group_create_predicts_the_health_check_port_of_the_
     client.update_listener.assert_not_called()
 
 
-def test_endpoint_group_attachment_does_not_require_update():
-    current = {
-        "endpoint_descriptions": [
-            {
-                "endpoint_id": "endpoint-1",
-                "weight": 128,
-            }
-        ]
-    }
-    desired = {
-        "endpoint_configurations": [
-            {
-                "attachment_arn": "arn:new",
-                "client_ip_preservation_enabled": None,
-                "endpoint_id": "endpoint-1",
-                "weight": 128,
-            }
-        ],
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
-    assert not plugin.endpoint_group_requires_update(current, desired)
-    # AWS endpoint descriptions never return the attachment ARN, so check mode does not predict it.
-    assert plugin.predicted_endpoint_group(current, desired)["endpoint_descriptions"] == [
-        {"endpoint_id": "endpoint-1", "weight": 128}
-    ]
-
-
 @pytest.mark.parametrize(("requested", "predicted"), [(None, True), (False, False)])
 def test_predicted_endpoint_keeps_stored_client_ip_preservation_unless_requested(requested, predicted):
     # Live: UpdateEndpointGroup with ClientIPPreservationEnabled omitted keeps the stored value.
@@ -875,8 +816,8 @@ def test_predicted_endpoint_keeps_stored_client_ip_preservation_unless_requested
         "weight": 128,
     }
     current = {"endpoint_descriptions": [stored]}
-    desired = {
-        "endpoint_configurations": [
+    desired = unset_endpoint_group(
+        endpoint_configurations=[
             {
                 "attachment_arn": None,
                 "client_ip_preservation_enabled": requested,
@@ -890,15 +831,8 @@ def test_predicted_endpoint_keeps_stored_client_ip_preservation_unless_requested
                 "weight": 128,
             },
         ],
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+        endpoint_group_region="us-east-1",
+    )
 
     assert plugin.endpoint_group_requires_update(current, desired)
     assert plugin.predicted_endpoint_group(current, desired)["endpoint_descriptions"] == [
@@ -1716,24 +1650,6 @@ def test_provider_limits_are_rejected():
         assert_module_rejects(plugin, dict(params, state="present"), message)
 
 
-def present_params(listeners):
-    return {
-        "arn": None,
-        "enabled": None,
-        "idempotency_token": None,
-        "ip_address_type": None,
-        "ip_addresses": None,
-        "listeners": listeners,
-        "name": "example",
-        "purge_endpoint_groups": True,
-        "purge_listeners": True,
-        "purge_tags": True,
-        "state": "present",
-        "tags": None,
-        "wait": True,
-    }
-
-
 def test_listeners_with_different_protocols_may_share_ports():
     # Live: AWS accepts a UDP 53 listener next to a TCP 53 listener on the same accelerator.
     listeners = [
@@ -1745,7 +1661,7 @@ def test_listeners_with_different_protocols_may_share_ports():
         }
         for protocol in ("TCP", "UDP")
     ]
-    module = FakeModule(present_params(listeners))
+    module = FakeModule(accelerator_params(wait=True, listeners=listeners))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -1757,17 +1673,9 @@ def test_listeners_with_different_protocols_may_share_ports():
 
 
 def port_override_listeners(listener_port):
-    endpoint_group = {
-        "endpoint_configurations": None,
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": [{"endpoint_port": 8080, "listener_port": listener_port}],
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+    endpoint_group = unset_endpoint_group(
+        endpoint_group_region="us-east-1", port_overrides=[{"endpoint_port": 8080, "listener_port": listener_port}]
+    )
     return [
         {
             "client_affinity": None,
@@ -1782,7 +1690,7 @@ def port_override_listeners(listener_port):
 def test_port_override_outside_the_listener_port_ranges_fails_before_any_aws_call(listener_port):
     # Live: Create/UpdateEndpointGroup reject such an override with InvalidArgumentException, which a real run reaches
     # only after creating or updating the accelerator and its listeners.
-    module = FakeModule(present_params(port_override_listeners(listener_port)))
+    module = FakeModule(accelerator_params(wait=True, listeners=port_override_listeners(listener_port)))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client") as client_factory,
@@ -1801,7 +1709,7 @@ def test_port_override_outside_the_listener_port_ranges_fails_before_any_aws_cal
 
 @pytest.mark.parametrize("listener_port", [80, 81, 443])
 def test_port_override_within_any_listener_port_range_is_accepted(listener_port):
-    module = FakeModule(present_params(port_override_listeners(listener_port)))
+    module = FakeModule(accelerator_params(wait=True, listeners=port_override_listeners(listener_port)))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -1817,20 +1725,13 @@ def override_listener(protocol, ports, groups=None):
     endpoint_groups = None
     if groups is not None:
         endpoint_groups = [
-            {
-                "endpoint_configurations": None,
-                "endpoint_group_region": region,
-                "health_check_interval_seconds": None,
-                "health_check_path": None,
-                "health_check_port": None,
-                "health_check_protocol": None,
-                "port_overrides": [
+            unset_endpoint_group(
+                endpoint_group_region=region,
+                port_overrides=[
                     {"endpoint_port": endpoint_port, "listener_port": listener_port}
                     for listener_port, endpoint_port in overrides
                 ],
-                "threshold_count": None,
-                "traffic_dial_percentage": None,
-            }
+            )
             for region, overrides in groups.items()
         ]
 
@@ -1949,7 +1850,7 @@ def test_port_override_endpoint_ports_aws_rejects_fail_before_any_aws_call(check
     # for a group in any region, and an endpoint port another port override already uses in an endpoint group of the
     # same region, on any listener, with InvalidArgumentException, which a real run reaches only after creating or
     # updating the accelerator and its listeners.
-    module = FakeModule(present_params(listeners), check_mode=check_mode)
+    module = FakeModule(accelerator_params(wait=True, listeners=listeners), check_mode=check_mode)
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client") as client_factory,
@@ -1983,7 +1884,7 @@ def test_port_override_endpoint_ports_aws_rejects_fail_before_any_aws_call(check
 )
 def test_port_override_endpoint_ports_aws_accepts_are_left_to_aws(check_mode, listeners):
     # Live: AWS stores the first and the last three as sent; the second only sends ports next to its listener's range.
-    module = FakeModule(present_params(listeners), check_mode=check_mode)
+    module = FakeModule(accelerator_params(wait=True, listeners=listeners), check_mode=check_mode)
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -1999,24 +1900,16 @@ EIP_ARN = f"arn:aws:ec2:us-west-2:123456789012:elastic-ip/{EIP_ALLOCATION_ID}"
 
 
 def client_ip_preservation_listeners(endpoint_id, client_ip_preservation_enabled):
-    endpoint_group = {
-        "endpoint_configurations": [
+    endpoint_group = unset_endpoint_group(
+        endpoint_configurations=[
             {
                 "attachment_arn": None,
                 "client_ip_preservation_enabled": client_ip_preservation_enabled,
                 "endpoint_id": endpoint_id,
                 "weight": 128,
             }
-        ],
-        "endpoint_group_region": "us-west-2",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+        ]
+    )
     return [
         {
             "client_affinity": None,
@@ -2033,7 +1926,7 @@ def test_client_ip_preservation_on_an_elastic_ip_endpoint_fails_before_any_aws_c
     # Live: Create/UpdateEndpointGroup reject it for an Elastic IP address given by allocation ID or by ARN with
     # InvalidArgumentException, which a real run reaches only after creating or updating the accelerator and listeners.
     module = FakeModule(
-        present_params(client_ip_preservation_listeners(endpoint_id, True)),
+        accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, True)),
         check_mode=check_mode,
     )
     with (
@@ -2069,7 +1962,7 @@ def test_disabling_client_ip_preservation_on_an_ec2_instance_endpoint_fails_befo
     # Live: Create/UpdateEndpointGroup reject it for an EC2 instance given by instance ID or by ARN with
     # InvalidArgumentException, which a real run reaches only after creating or updating the accelerator and listeners.
     module = FakeModule(
-        present_params(client_ip_preservation_listeners(endpoint_id, False)),
+        accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, False)),
         check_mode=check_mode,
     )
     with (
@@ -2120,7 +2013,11 @@ def test_disabling_client_ip_preservation_on_an_ec2_instance_endpoint_fails_befo
     ],
 )
 def test_client_ip_preservation_is_left_to_aws_for_other_endpoints(endpoint_id, client_ip_preservation_enabled):
-    module = FakeModule(present_params(client_ip_preservation_listeners(endpoint_id, client_ip_preservation_enabled)))
+    module = FakeModule(
+        accelerator_params(
+            wait=True, listeners=client_ip_preservation_listeners(endpoint_id, client_ip_preservation_enabled)
+        )
+    )
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -2472,7 +2369,9 @@ def endpoint_listeners(*endpoint_ids):
 def test_an_ec2_endpoint_named_by_id_and_by_arn_fails_before_any_aws_call(check_mode, endpoint_ids):
     # Live: AWS keeps one endpoint, with the weight of the last entry, for an Elastic IP address given in both forms,
     # so check mode would predict two endpoints and differing weights would never converge.
-    module = FakeModule(present_params(endpoint_listeners(*endpoint_ids)), check_mode=check_mode)
+    module = FakeModule(
+        accelerator_params(wait=True, listeners=endpoint_listeners(*endpoint_ids)), check_mode=check_mode
+    )
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client") as client_factory,
@@ -2494,7 +2393,7 @@ def test_an_ec2_endpoint_named_by_id_and_by_arn_fails_before_any_aws_call(check_
     ids=["two-addresses", "instance-and-address", "instance-and-load-balancer"],
 )
 def test_distinct_ec2_endpoints_are_not_duplicates(endpoint_ids):
-    module = FakeModule(present_params(endpoint_listeners(*endpoint_ids)))
+    module = FakeModule(accelerator_params(wait=True, listeners=endpoint_listeners(*endpoint_ids)))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -2578,7 +2477,7 @@ def test_empty_required_endpoint_strings_fail_before_any_aws_call(endpoint_group
             "protocol": "TCP",
         }
     ]
-    module = FakeModule(present_params(listeners))
+    module = FakeModule(accelerator_params(wait=True, listeners=listeners))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client") as client_factory,
@@ -2693,8 +2592,8 @@ def test_endpoint_group_weight_update_sends_attachment():
         }
     }
     module = FakeModule({"purge_endpoint_groups": False})
-    desired = {
-        "endpoint_configurations": [
+    desired = unset_endpoint_group(
+        endpoint_configurations=[
             {
                 "attachment_arn": "arn:new",
                 "client_ip_preservation_enabled": None,
@@ -2702,15 +2601,8 @@ def test_endpoint_group_weight_update_sends_attachment():
                 "weight": 128,
             }
         ],
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+        endpoint_group_region="us-east-1",
+    )
     current = {
         "endpoint_descriptions": [
             {
@@ -2742,7 +2634,7 @@ def test_absent_waits_for_prerequisites_when_wait_is_disabled():
         patch.object(
             plugin,
             "get_accelerator",
-            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True},
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True, "Status": "DEPLOYED"},
         ),
         patch.object(
             plugin,
@@ -3008,14 +2900,6 @@ def test_listener_create_retries_reuse_the_token():
 
 
 def test_listener_writes_release_conflicts_then_update_then_create_with_one_token_each():
-    def listener(arn, protocol, port, affinity="NONE"):
-        return {
-            "client_affinity": affinity,
-            "listener_arn": arn,
-            "port_ranges": [{"from_port": port, "to_port": port}],
-            "protocol": protocol,
-        }
-
     def wanted(protocol, start, end, affinity=None):
         return {
             "client_affinity": affinity,
@@ -3025,10 +2909,10 @@ def test_listener_writes_release_conflicts_then_update_then_create_with_one_toke
         }
 
     current = [
-        listener("arn:a", "TCP", 80),
-        listener("arn:b", "TCP", 81),
-        listener("arn:c", "UDP", 53, "SOURCE_IP"),
-        listener("arn:d", "TCP", 9000),
+        review_listener("arn:a", 80, 80),
+        review_listener("arn:b", 81, 81),
+        review_listener("arn:c", 53, 53, protocol="UDP", client_affinity="SOURCE_IP"),
+        review_listener("arn:d", 9000, 9000),
     ]
     desired = [
         wanted("TCP", 80, 81),
@@ -3132,17 +3016,7 @@ def test_endpoint_group_creates_with_identical_inputs_use_unique_tokens():
         }
     }
     module = FakeModule({"purge_endpoint_groups": False})
-    desired = {
-        "endpoint_configurations": None,
-        "endpoint_group_region": "us-east-1",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-    }
+    desired = unset_endpoint_group(endpoint_group_region="us-east-1")
     plugin.ensure_endpoint_groups(client, module, "arn:listener", [desired], [])
     plugin.ensure_endpoint_groups(client, module, "arn:listener", [desired], [])
 
@@ -3233,11 +3107,11 @@ def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write(tok
     assert [name for name, _args, _kwargs in client.mock_calls] == ["create_accelerator"]
 
 
-def review_listener(arn, start, end):
+def review_listener(arn, start, end, protocol="TCP", client_affinity="NONE"):
     return {
         "listener_arn": arn,
-        "protocol": "TCP",
-        "client_affinity": "NONE",
+        "protocol": protocol,
+        "client_affinity": client_affinity,
         "port_ranges": [{"from_port": start, "to_port": end}],
     }
 
@@ -3771,9 +3645,8 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
         "endpoint_group_region": "us-east-1",
         "endpoint_descriptions": [{"endpoint_id": "endpoint-1", "weight": 128, "client_ip_preservation_enabled": True}],
     }
-    desired = {
-        "endpoint_group_region": "us-east-1",
-        "endpoint_configurations": [
+    desired = unset_endpoint_group(
+        endpoint_configurations=[
             {
                 "endpoint_id": "endpoint-1",
                 "weight": 128,
@@ -3781,14 +3654,8 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
                 "attachment_arn": "arn:attachment",
             }
         ],
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
-        "port_overrides": None,
-    }
+        endpoint_group_region="us-east-1",
+    )
     client = Mock()
     module = FakeModule({"purge_endpoint_groups": True}, check_mode=check_mode)
     changed, groups = plugin.ensure_endpoint_groups(client, module, "arn:listener", [desired], [deepcopy(current)])
@@ -3796,6 +3663,10 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
     assert changed is False
     assert groups == [current]
     assert client.mock_calls == []
+    # AWS endpoint descriptions never return the attachment ARN, so check mode does not predict it.
+    assert plugin.predicted_endpoint_group(current, desired)["endpoint_descriptions"] == [
+        {"client_ip_preservation_enabled": True, "endpoint_id": "endpoint-1", "weight": 128}
+    ]
 
 
 def test_settings_that_change_existing_accelerators_have_no_module_defaults():
@@ -3982,7 +3853,7 @@ def test_absent_disable_failure_reports_whether_listeners_were_deleted(listeners
         patch.object(
             plugin,
             "get_accelerator",
-            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True},
+            return_value={"AcceleratorArn": "arn:accelerator", "Enabled": True, "Status": "DEPLOYED"},
         ),
         patch.object(plugin, "get_listeners", return_value=listeners),
         patch.object(plugin, "delete_listener"),
@@ -4064,6 +3935,7 @@ def accelerator_params(**overrides):
         "purge_endpoint_groups": True,
         "purge_listeners": True,
         "purge_tags": True,
+        "state": "present",
         "tags": None,
         "wait": False,
     }
@@ -4223,7 +4095,7 @@ def test_tag_limit_allows_up_to_fifty_user_tags(check_mode, current_tags, new_ta
 def test_tag_characters_aws_rejects_fail_before_any_aws_call(check_mode, tags):
     # Live: TagResource rejects these with InvalidArgumentException, which an update reaches only after its accelerator,
     # listener, and endpoint group writes and the removal of purged tags.
-    module = FakeModule(dict(present_params(None), tags=tags), check_mode=check_mode)
+    module = FakeModule(accelerator_params(wait=True, tags=tags), check_mode=check_mode)
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client") as client_factory,
@@ -4241,7 +4113,7 @@ def test_tag_characters_aws_rejects_fail_before_any_aws_call(check_mode, tags):
 
 def test_tags_with_characters_aws_accepts_reach_aws():
     # Live: TagResource accepts these.
-    module = FakeModule(dict(present_params(None), tags={"Team": "a b_.:/=+-@é1", "日本": "٣²"}))
+    module = FakeModule(accelerator_params(wait=True, tags={"Team": "a b_.:/=+-@é1", "日本": "٣²"}))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
         patch.object(module, "client"),
@@ -4352,7 +4224,8 @@ def test_endpoints_aws_refuses_on_a_dual_stack_accelerator_fail_before_any_write
     client = Mock()
     module = FakeModule(
         dict(
-            present_params(client_ip_preservation_listeners(endpoint_id, preservation)), ip_address_type=ip_address_type
+            accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, preservation)),
+            ip_address_type=ip_address_type,
         ),
         check_mode=check_mode,
     )
@@ -4384,7 +4257,8 @@ def test_other_endpoints_are_left_to_aws_on_a_dual_stack_accelerator(
 ):
     module = FakeModule(
         dict(
-            present_params(client_ip_preservation_listeners(endpoint_id, preservation)), ip_address_type=ip_address_type
+            accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, preservation)),
+            ip_address_type=ip_address_type,
         )
     )
 
@@ -4436,7 +4310,7 @@ def test_stored_reserved_tag_key_and_aws_value_keep_working(check_mode):
 
 
 def test_reserved_tag_key_is_left_to_aws_on_a_new_accelerator():
-    module = FakeModule(dict(present_params([]), tags={"aws:owner": "me"}), check_mode=True)
+    module = FakeModule(accelerator_params(wait=True, listeners=[], tags={"aws:owner": "me"}), check_mode=True)
     client = Mock()
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
@@ -5069,17 +4943,9 @@ def test_purged_listener_holding_an_override_endpoint_port_is_deleted_before_a_l
     assert events == ([] if check_mode else [("delete_listener", "arn:a"), ("create_listener", "arn:new")])
 
 
-PORT_OVERRIDE_ENDPOINT_GROUP = {
-    "endpoint_configurations": None,
-    "endpoint_group_region": "us-east-1",
-    "health_check_interval_seconds": None,
-    "health_check_path": None,
-    "health_check_port": None,
-    "health_check_protocol": None,
-    "port_overrides": [{"endpoint_port": 8443, "listener_port": 443}],
-    "threshold_count": None,
-    "traffic_dial_percentage": None,
-}
+PORT_OVERRIDE_ENDPOINT_GROUP = unset_endpoint_group(
+    endpoint_group_region="us-east-1", port_overrides=[{"endpoint_port": 8443, "listener_port": 443}]
+)
 
 
 # enabled=False on a deployed accelerator makes the listener and endpoint group rows fail before its pending update.

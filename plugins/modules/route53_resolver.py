@@ -1334,8 +1334,8 @@ def get_resolver_endpoint(client, module, resolver_endpoint_id, changed=False):
     return response["ResolverEndpoint"]
 
 
-def get_resolver_endpoint_by_name(client, module, changed=False):
-    """Find the endpoint by name; changed reports whether the endpoint was already modified, for failure results."""
+def get_resolver_endpoint_by_name(client, module):
+    """Find the endpoint by name."""
     name = module.params["name"]
 
     endpoints = query_list(
@@ -1344,15 +1344,12 @@ def get_resolver_endpoint_by_name(client, module, changed=False):
         "list_resolver_endpoints",
         "ResolverEndpoints",
         "Unable to list AWS Route53 Resolver endpoints",
-        changed=changed,
         Filters=ansible_dict_to_boto3_filter_list({"Name": name}),
     )
 
     if len(endpoints) > 1:
         endpoint_ids = sorted(endpoint["Id"] for endpoint in endpoints)
-        module.fail_json(
-            changed=changed, msg=f"Multiple AWS Route53 Resolver endpoints are named {name}: {', '.join(endpoint_ids)}"
-        )
+        module.fail_json(msg=f"Multiple AWS Route53 Resolver endpoints are named {name}: {', '.join(endpoint_ids)}")
 
     return endpoints[0] if endpoints else None
 

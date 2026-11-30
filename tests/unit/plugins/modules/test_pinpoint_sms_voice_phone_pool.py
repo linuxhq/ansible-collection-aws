@@ -809,6 +809,7 @@ def test_absent_reports_changed_when_pool_is_deleted_elsewhere_after_disabling_p
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=False, Status="UPDATING")
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
         patch.object(
             plugin, "wait_for_pool_active", return_value={"PoolId": "pool-1", "Status": "DELETING"}
@@ -853,6 +854,7 @@ def test_absent_tolerates_disappearing_deletion_protection_update():
     )
     module = FakeModule({"pool_id": "pool-1", "state": "absent"})
     with (
+        patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
         patch.object(
@@ -885,6 +887,7 @@ def test_absent_disables_deletion_protection_before_deleting():
     module = FakeModule({"pool_id": "pool-1", "state": "absent"})
 
     with (
+        patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
         patch.object(
@@ -931,6 +934,7 @@ def test_absent_does_not_return_stale_data_when_delete_races():
     client.delete_pool.side_effect = missing
     module = FakeModule({"pool_id": "pool-1", "state": "absent"})
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(
             plugin,
             "describe_pools",
@@ -950,6 +954,7 @@ def test_absent_delete_race_after_disabling_deletion_protection_reports_changed(
     client.delete_pool.side_effect = not_found()
     module = FakeModule({"pool_id": "pool-1", "state": "absent"})
     with (
+        patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
@@ -1177,6 +1182,7 @@ def test_delete_failure_after_disabling_deletion_protection_reports_changed():
     )
     module = FakeModule({"pool_id": "pool-1", "state": "absent", "wait_delay": 1, "wait_timeout": 1})
     with (
+        patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
@@ -1194,6 +1200,7 @@ def test_delete_failure_without_earlier_changes_reports_unchanged():
     )
     module = FakeModule({"pool_id": "pool-1", "state": "absent", "wait_delay": 1, "wait_timeout": 1})
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool()]),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1427,6 +1434,7 @@ def test_absent_check_mode_predicts_the_delete_pool_response(deletion_protection
         client.delete_pool.return_value = dict(deleted, Status="DELETING")
         module = FakeModule(main_params(pool_id="pool-1", state="absent", wait=wait), check_mode=check_mode)
         with (
+            patch.object(plugin, "require_client_methods"),
             # No notify configuration uses the pool.
             patch.object(plugin, "require_no_notify_configurations"),
             patch.object(plugin, "describe_pools", return_value=[dict(described)]),
@@ -1731,6 +1739,7 @@ def test_absent_fails_before_disabling_protection_of_a_pool_that_notify_configur
     ]
     module = FakeModule(main_params(pool_id="pool-1", state="absent"), check_mode=check_mode)
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
         patch.object(
             plugin, "paginated_query_with_retries", return_value={"NotifyConfigurations": configurations}
@@ -1760,6 +1769,7 @@ def test_absent_deletes_a_protected_pool_without_notify_configurations(supported
     client = notify_client(supported=supported)
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
         patch.object(plugin, "paginated_query_with_retries", return_value={"NotifyConfigurations": []}) as query,
         patch.object(plugin, "wait_for_pool_active", return_value=active_pool(DeletionProtectionEnabled=False)),
@@ -1779,6 +1789,7 @@ def test_absent_leaves_the_notify_configuration_conflict_of_an_unprotected_pool_
     client = notify_client()
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=False)]),
         patch.object(
             plugin,
@@ -1802,6 +1813,7 @@ def test_notify_configuration_lookup_failure_names_the_pool():
     )
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
         patch.object(plugin, "paginated_query_with_retries", side_effect=denied),
         pytest.raises(ModuleFail) as raised,
@@ -1851,6 +1863,7 @@ def test_absent_without_pool_id_deletes_the_pool_with_the_name_tag(check_mode):
     module = FakeModule(main_params(state="absent"), check_mode=check_mode)
     pools = [described_pool("pool-1"), described_pool("pool-2", DeletionProtectionEnabled=True)]
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=pools) as describe,
         patch.object(plugin, "require_no_notify_configurations") as require_no_notify_configurations,
         patch.object(plugin, "wait_for_pool_active", return_value=described_pool("pool-2")) as wait,
@@ -1909,6 +1922,7 @@ def test_absent_by_name_skips_deleting_pools_and_pools_deleted_before_their_tags
     module = FakeModule(main_params(state="absent"))
     pools = [described_pool("pool-1"), described_pool("pool-2", Status="DELETING"), described_pool("pool-3")]
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=pools),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1927,6 +1941,7 @@ def test_absent_with_pool_id_does_not_look_up_the_name():
     client.delete_pool.return_value = described_pool("pool-1", Status="DELETING")
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[described_pool("pool-1")]) as describe,
         patch.object(plugin, "find_pool_by_name") as find_pool_by_name,
         pytest.raises(ModuleExit) as raised,
@@ -1951,17 +1966,68 @@ def test_absent_checks_the_sdk_methods_of_its_lookup(pool_id):
     ):
         plugin.main()
 
-    expected = {
-        "delete_pool": ("PoolId",),
-        "describe_pools": ("PoolIds", "NextToken"),
-        "update_pool": ("DeletionProtectionEnabled", "PoolId"),
-    }
+    # The writes are checked by ensure_absent once it knows the pool, before the first write.
+    expected = {"describe_pools": ("PoolIds", "NextToken")}
     if pool_id is None:
         expected["describe_pools"] += ("Owner",)
         expected["list_tags_for_resource"] = ("ResourceArn",)
 
     assert require.call_args.args[3] == expected
     ensure_absent.assert_called_once_with(client, module)
+
+
+@pytest.mark.parametrize("deletion_protection_enabled", [False, True])
+@pytest.mark.parametrize("pool_id", [None, "pool-1"])
+def test_present_checks_only_the_pool_writes_it_can_send(pool_id, deletion_protection_enabled):
+    module = FakeModule(main_params(pool_id=pool_id, deletion_protection_enabled=deletion_protection_enabled or None))
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods") as require,
+        patch.object(plugin, "ensure_present"),
+    ):
+        plugin.main()
+
+    methods = require.call_args.args[3]
+    # An existing pool given by pool_id is never created, and only deletion_protection_enabled updates a pool.
+    assert ("create_pool" in methods) is (pool_id is None)
+    assert ("update_pool" in methods) is deletion_protection_enabled
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("deletion_protection_enabled", [False, True])
+def test_absent_checks_its_writes_before_the_first_write(deletion_protection_enabled, check_mode):
+    client = Mock()
+    client.update_pool.return_value = dict(DESCRIBED_POOL)
+    client.delete_pool.return_value = dict(DESCRIBED_POOL, Status="DELETING")
+    module = FakeModule(main_params(pool_id="pool-1", state="absent"), check_mode=check_mode)
+    with (
+        patch.object(plugin, "require_client_methods") as require,
+        patch.object(plugin, "require_no_notify_configurations"),
+        patch.object(
+            plugin,
+            "describe_pools",
+            return_value=[dict(DESCRIBED_POOL, DeletionProtectionEnabled=deletion_protection_enabled)],
+        ),
+        pytest.raises(ModuleExit),
+    ):
+        calls = Mock()
+        calls.attach_mock(require, "require_client_methods")
+        calls.attach_mock(client, "client")
+        plugin.ensure_absent(client, module)
+
+    expected = []
+    if not check_mode:
+        methods = {"delete_pool": ("PoolId",)}
+        if deletion_protection_enabled:
+            methods["update_pool"] = ("DeletionProtectionEnabled", "PoolId")
+
+        expected.append(call.require_client_methods(module, client, "Pinpoint SMS Voice V2", methods))
+        if deletion_protection_enabled:
+            expected.append(call.client.update_pool(PoolId="pool-1", DeletionProtectionEnabled=False, aws_retry=True))
+
+        expected.append(call.client.delete_pool(PoolId="pool-1", aws_retry=True))
+
+    assert calls.mock_calls == expected
 
 
 def run_main_with_pool(client, module, pool):

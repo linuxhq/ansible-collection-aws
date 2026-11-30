@@ -1,6 +1,6 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 import pytest
 from botocore.exceptions import ClientError
@@ -275,67 +275,14 @@ SSM_REMOVE_TAGS = ("remove_tags_from_resource", ("ResourceId", "ResourceType", "
     ("tags", "purge_tags", "methods"),
     (
         (None, True, []),
-        ({}, False, [SSM_LIST_TAGS]),
-        ({}, True, [SSM_LIST_TAGS, SSM_REMOVE_TAGS]),
-        ({"new": "value"}, False, [SSM_LIST_TAGS, SSM_ADD_TAGS]),
-        ({"new": "value"}, True, [SSM_LIST_TAGS, SSM_ADD_TAGS, SSM_REMOVE_TAGS]),
+        ({}, False, []),
+        ({}, True, [SSM_REMOVE_TAGS]),
+        ({"new": "value"}, False, [SSM_ADD_TAGS]),
+        ({"new": "value"}, True, [SSM_ADD_TAGS, SSM_REMOVE_TAGS]),
     ),
 )
 def test_ssm_tag_methods_lists_only_needed_methods_in_order(tags, purge_tags, methods):
     assert list(ssm_tag_methods(tags, purge_tags).items()) == methods
-
-
-@pytest.mark.parametrize("changed", (False, True))
-def test_reconcile_ec2_tags_checks_sdk_before_writing(changed):
-    client = Mock()
-    module = FakeModule({})
-    calls = []
-    with patch.object(
-        tag_utils, "require_client_methods", side_effect=lambda *args, **kwargs: calls.append("sdk")
-    ) as require:
-        client.delete_tags.side_effect = lambda **kwargs: calls.append("delete_tags")
-        client.create_tags.side_effect = lambda **kwargs: calls.append("create_tags")
-        reconcile_ec2_tags(
-            module, client, ["pl-1"], {"new": "value"}, ["old"], "resource", changed=changed, check_sdk=True
-        )
-
-    require.assert_called_once_with(
-        module,
-        client,
-        "EC2",
-        {"create_tags": ("Resources", "Tags"), "delete_tags": ("Resources", "Tags")},
-        changed=changed,
-    )
-    assert calls == ["sdk", "delete_tags", "create_tags"]
-
-
-def test_reconcile_ec2_tags_sdk_failure_writes_nothing():
-    client = Mock()
-    module = FakeModule({})
-    with (
-        patch.object(
-            tag_utils,
-            "require_client_methods",
-            side_effect=lambda module, *args, **kwargs: module.fail_json(changed=kwargs["changed"], msg="old botocore"),
-        ),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        reconcile_ec2_tags(
-            module, client, ["pl-1"], {"new": "value"}, ["old"], "resource", changed=True, check_sdk=True
-        )
-
-    assert raised.value.values == {"changed": True, "msg": "old botocore"}
-    client.create_tags.assert_not_called()
-    client.delete_tags.assert_not_called()
-
-
-def test_reconcile_ec2_tags_skips_sdk_check_by_default():
-    client = Mock()
-    with patch.object(tag_utils, "require_client_methods") as require:
-        reconcile_ec2_tags(Mock(), client, ["fl-1"], {"new": "value"}, [], "EC2 flow logs")
-
-    require.assert_not_called()
-    client.create_tags.assert_called_once()
 
 
 @pytest.mark.parametrize(

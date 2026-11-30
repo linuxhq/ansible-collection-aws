@@ -2808,11 +2808,9 @@ def test_endpoint_lookup_filters_by_name_and_fails_on_duplicates():
         "list_resolver_endpoints",
         "ResolverEndpoints",
         "Unable to list AWS Route53 Resolver endpoints",
-        changed=False,
         Filters=[{"Name": "Name", "Values": ["main"]}],
     )
     assert raised.value.values == {
-        "changed": False,
         "msg": "Multiple AWS Route53 Resolver endpoints are named main: rslvr-1-a, rslvr-1-b",
     }
 

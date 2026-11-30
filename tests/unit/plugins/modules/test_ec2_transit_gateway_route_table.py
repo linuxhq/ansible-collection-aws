@@ -5,7 +5,6 @@ import pytest
 import yaml
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import sdk as sdk_utils
-from ansible_collections.linuxhq.aws.plugins.module_utils import tags as tag_utils
 from ansible_collections.linuxhq.aws.plugins.modules import ec2_transit_gateway_route_table as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules import utils
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -201,11 +200,6 @@ def test_name_lookup_gates_only_describe_parameters():
     )
 
 
-def ec2_client_without_route_search_next_token():
-    """Return a mock client with the real EC2 model; without_next_token drops SearchTransitGatewayRoutes NextToken."""
-    return model_mock_client("ec2")
-
-
 def without_next_token(parameters):
     def available(client, method_name):
         names = parameters(client, method_name)
@@ -224,7 +218,7 @@ def without_next_token(parameters):
     ],
 )
 def test_unsupported_route_search_fails_before_any_write(overrides, found):
-    client = ec2_client_without_route_search_next_token()
+    client = model_mock_client("ec2")
     route = {"blackhole": True, "destination_cidr_block": "10.0.0.0/8", "state": "present"}
     module = FakeModule(present_params(purge_routes=False, routes=[route], **overrides), client=client)
     with (
@@ -1449,8 +1443,7 @@ def test_route_failure_reports_whether_tags_were_changed(tags, changed):
     with (
         patch.object(plugin, "find_route_table", return_value=table),
         patch.object(plugin, "get_route", return_value=None),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(tag_utils, "require_client_methods") as require_tag_methods,
+        patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -1459,9 +1452,8 @@ def test_route_failure_reports_whether_tags_were_changed(tags, changed):
     assert raised.value.values["changed"] is changed
     assert client.create_tags.called is changed
     # Tag writes are checked against the installed botocore before they are made.
-    assert [call.args[3] for call in require_tag_methods.call_args_list] == (
-        [{"create_tags": ("Resources", "Tags")}] if changed else []
-    )
+    tag_checks = [call.args[3] for call in require.call_args_list if "create_tags" in call.args[3]]
+    assert tag_checks == ([{"create_tags": ("Resources", "Tags")}] if changed else [])
 
 
 def test_wait_timeout_after_create_reports_changed():
@@ -1770,7 +1762,6 @@ def test_resulting_tag_limit_counts_the_name_tag_before_any_write(check_mode):
         patch.object(plugin, "find_route_table", return_value=table),
         patch.object(plugin, "get_route", return_value=None),
         patch.object(plugin, "require_client_methods"),
-        patch.object(tag_utils, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -1837,7 +1828,6 @@ def test_reserved_tag_keys_fail_before_any_write(key, check_mode):
     with (
         patch.object(plugin, "find_route_table", return_value=table),
         patch.object(plugin, "require_client_methods"),
-        patch.object(tag_utils, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)

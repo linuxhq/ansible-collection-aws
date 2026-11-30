@@ -315,6 +315,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
+    ec2_tag_methods,
     reconcile_ec2_tags,
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
@@ -918,6 +919,10 @@ def ensure_present(client, module):
 
         if tag_changed:
             if not module.check_mode:
+                # A new table is created with its tags, so for an existing one the tag writes are its first writes.
+                require_client_methods(
+                    module, client, "EC2", ec2_tag_methods(tags_to_set, tag_keys_to_unset), changed=mutated
+                )
                 reconcile_ec2_tags(
                     module,
                     client,
@@ -926,7 +931,6 @@ def ensure_present(client, module):
                     tag_keys_to_unset,
                     "EC2 transit gateway route table",
                     changed=mutated,
-                    check_sdk=True,
                 )
                 mutated = True
 

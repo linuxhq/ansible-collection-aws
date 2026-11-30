@@ -68,8 +68,6 @@ def get_provider_by_url(client, module, url):
     for provider_summary in list_provider_summaries(client, module):
         arn = provider_summary["Arn"]
         if arn.partition(":oidc-provider/")[2] == desired_url:
-            provider = get_provider(client, module, arn)
-            if provider and provider_url(provider["Url"]) == desired_url:
-                return provider
+            return get_provider(client, module, arn)
 
     return None

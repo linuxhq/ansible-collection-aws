@@ -48,7 +48,12 @@ def test_flow_log_ids_and_resource_ids_are_batched():
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
         patch.object(
-            plugin, "query_list", side_effect=lambda *args, **kwargs: [{"FlowLogId": kwargs["FlowLogIds"][0]}]
+            plugin,
+            "query_list",
+            # Each request matches a distinct flow log, so every batch's result is returned.
+            side_effect=lambda *args, **kwargs: [
+                {"FlowLogId": f"{kwargs['FlowLogIds'][0]}-{kwargs['Filter'][1]['Values'][0]}"}
+            ],
         ) as query,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -64,7 +69,12 @@ def test_flow_log_ids_and_resource_ids_are_batched():
         (1, 2),
     ]
     assert all(request["Filter"][0] == {"Name": "traffic-type", "Values": ["ALL"]} for request in requests)
-    assert len(raised.value.values["flow_logs"]) == 4
+    assert [flow_log["flow_log_id"] for flow_log in raised.value.values["flow_logs"]] == [
+        "fl-0-vpc-0",
+        "fl-0-vpc-199",
+        "fl-100-vpc-0",
+        "fl-100-vpc-199",
+    ]
 
 
 def test_resource_ids_fail_when_filters_leave_no_room():

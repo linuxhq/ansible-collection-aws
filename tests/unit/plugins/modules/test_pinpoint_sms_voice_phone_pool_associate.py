@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -40,7 +40,7 @@ def test_list_capability_includes_pagination_parameters():
     assert require.call_args.args[3]["list_pool_origination_identities"] == ("PoolId", "NextToken")
 
 
-def test_absent_capabilities_include_describe_pools():
+def test_absent_capabilities_leave_describe_pools_to_the_last_identity_check():
     module = FakeModule(
         {
             "client_token": None,
@@ -58,7 +58,8 @@ def test_absent_capabilities_include_describe_pools():
     ):
         plugin.main()
 
-    assert require.call_args.args[3]["describe_pools"] == ("PoolIds",)
+    # Only a pool's last identity is checked with DescribePools, so ensure_absent checks it there.
+    assert "describe_pools" not in require.call_args.args[3]
 
 
 def test_association_matches_id_or_arn():
@@ -599,7 +600,9 @@ SENDER_2 = dict(
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_absent_fails_without_mutation_for_last_phone_number(check_mode):
     client = Mock()
+    module = absent_params(check_mode=check_mode)
     with (
+        patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1])),
         patch.object(
             pinpoint_sms_voice,
@@ -608,11 +611,18 @@ def test_absent_fails_without_mutation_for_last_phone_number(check_mode):
         ) as query,
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.ensure_absent(client, absent_params(check_mode=check_mode))
+        calls = Mock()
+        calls.attach_mock(require, "require_client_methods")
+        calls.attach_mock(query, "paginated_query_with_retries")
+        plugin.ensure_absent(client, module)
 
-    query.assert_called_once_with(
-        client, "describe_pools", PoolIds=["arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1"]
-    )
+    # DescribePools is checked right before the pool is described.
+    assert calls.mock_calls == [
+        call.require_client_methods(module, client, "Pinpoint SMS Voice V2", {"describe_pools": ("PoolIds",)}),
+        call.paginated_query_with_retries(
+            client, "describe_pools", PoolIds=["arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1"]
+        ),
+    ]
 
     assert raised.value.values["changed"] is False
     assert raised.value.values["msg"] == plugin.last_phone_number_message("phone-1", "pool-1")
@@ -626,6 +636,7 @@ def test_absent_fails_without_mutation_for_last_phone_number(check_mode):
 def test_absent_fails_without_mutation_for_sole_sender_id(origination_identity, check_mode):
     client = Mock()
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [SENDER_1])),
         patch.object(
             pinpoint_sms_voice,
@@ -663,6 +674,7 @@ def test_absent_reports_no_change_for_sole_identity_of_a_deleting_pool(
 ):
     client = Mock()
     with (
+        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, listing)),
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries", **describe) as query,
         pytest.raises(ModuleExit) as raised,

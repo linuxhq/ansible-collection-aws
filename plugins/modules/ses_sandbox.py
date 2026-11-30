@@ -34,18 +34,24 @@ options:
       - Contact language to submit with the request.
       - When omitted, the account's current contact language is kept, or
         V(en) is used when the account has none.
+      - Also accepts the API spellings V(EN) and V(JA), which this module returns.
     choices:
       - en
       - ja
+      - EN
+      - JA
     type: str
   mail_type:
     description:
       - Mail type to submit with the request.
       - When omitted, the account's current mail type is kept, or
         V(transactional) is used when the account has none.
+      - Also accepts the API spellings V(MARKETING) and V(TRANSACTIONAL), which this module returns.
     choices:
       - marketing
       - transactional
+      - MARKETING
+      - TRANSACTIONAL
     type: str
   use_case_description:
     description:
@@ -287,8 +293,8 @@ def main():
             "elements": "str",
             "type": "list",
         },
-        "contact_language": {"choices": ["en", "ja"], "type": "str"},
-        "mail_type": {"choices": ["marketing", "transactional"], "type": "str"},
+        "contact_language": {"choices": ["en", "ja", "EN", "JA"], "type": "str"},
+        "mail_type": {"choices": ["marketing", "transactional", "MARKETING", "TRANSACTIONAL"], "type": "str"},
         "use_case_description": {"type": "str"},
         "website_url": {"type": "str"},
     }

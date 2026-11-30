@@ -2111,14 +2111,14 @@ def ensure_absent(client, module):
     if changed:
         # Check mode fails where the real run would, before the first change.
         accelerator_methods = {"delete_accelerator": ("AcceleratorArn",)}
-        if accelerator.get("Enabled"):
+        if accelerator["Enabled"]:
             accelerator_methods["update_accelerator"] = ("AcceleratorArn", "Enabled")
 
         require_client_methods(module, client, "Global Accelerator", accelerator_methods)
 
     if changed and not module.check_mode:
         accelerator_arn = accelerator["AcceleratorArn"]
-        if accelerator.get("Status") and accelerator.get("Status") != "DEPLOYED":
+        if accelerator["Status"] != "DEPLOYED":
             wait_for_accelerator(client, module, accelerator_arn, "accelerator_deployed_or_deleted", deadline=deadline)
             accelerator = get_accelerator_by_arn(client, module, accelerator_arn)
             if accelerator is None:
@@ -2145,7 +2145,7 @@ def ensure_absent(client, module):
                 deadline=deadline,
             )
 
-        if accelerator.get("Enabled"):
+        if accelerator["Enabled"]:
             try:
                 client.update_accelerator(
                     AcceleratorArn=accelerator_arn,
@@ -2236,15 +2236,15 @@ def ensure_present(client, module, deadline=None):
         current = {
             field: value
             for field, value in (
-                ("enabled", accelerator.get("Enabled")),
-                ("ip_address_type", accelerator.get("IpAddressType")),
-                ("name", accelerator.get("Name")),
+                ("enabled", accelerator["Enabled"]),
+                ("ip_address_type", accelerator["IpAddressType"]),
+                ("name", accelerator["Name"]),
             )
             if field in desired
         }
 
         if ip_addresses is not None:
-            assigned = {address for ip_set in accelerator.get("IpSets", []) for address in ip_set["IpAddresses"]}
+            assigned = {address for ip_set in accelerator["IpSets"] for address in ip_set["IpAddresses"]}
             if not set(ip_addresses) <= assigned:
                 module.fail_json(
                     msg=(
@@ -2274,8 +2274,7 @@ def ensure_present(client, module, deadline=None):
     deploying = (
         accelerator is not None
         and (changed or module.params["listeners"] is not None or module.params["wait"])
-        and accelerator.get("Status")
-        and accelerator.get("Status") != "DEPLOYED"
+        and accelerator["Status"] != "DEPLOYED"
     )
     if deploying and not module.check_mode:
         wait_for_accelerator(

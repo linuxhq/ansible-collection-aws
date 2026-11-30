@@ -54,6 +54,9 @@ def test_module_contract():
     assert "required_together" not in captured
     assert "default" not in spec["contact_language"]
     assert "default" not in spec["mail_type"]
+    # The API spellings the module returns are accepted as well.
+    assert spec["contact_language"]["choices"] == ["en", "ja", "EN", "JA"]
+    assert spec["mail_type"]["choices"] == ["marketing", "transactional", "MARKETING", "TRANSACTIONAL"]
 
 
 def test_account_details_are_deduplicated_and_sorted():
@@ -295,10 +298,11 @@ def test_omitted_choices_keep_current_values():
     assert request["MailType"] == "MARKETING"
 
 
-def test_supplied_choices_are_converged():
+@pytest.mark.parametrize(("contact_language", "mail_type"), [("ja", "marketing"), ("JA", "MARKETING")])
+def test_supplied_choices_are_converged(contact_language, mail_type):
     client = Mock()
     result, _require, _get = run(
-        FakeModule(params(contact_language="ja", mail_type="marketing"), client=client),
+        FakeModule(params(contact_language=contact_language, mail_type=mail_type), client=client),
         {"details": DETAILS, "production_access_enabled": True},
         {"details": DETAILS, "production_access_enabled": True},
     )

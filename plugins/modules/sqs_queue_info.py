@@ -273,7 +273,11 @@ def main():
         "get_queue_attributes": ("AttributeNames", "QueueUrl"),
         "list_queue_tags": ("QueueUrl",),
     }
-    methods["get_queue_url" if name else "list_queues"] = tuple(request)
+    if name:
+        methods["get_queue_url"] = tuple(request)
+    else:
+        # query_list sends NextToken on later pages.
+        methods["list_queues"] = tuple(request) + ("NextToken",)
 
     require_client_methods(
         module,

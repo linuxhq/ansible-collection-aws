@@ -992,6 +992,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
     boto3_resource_to_ansible_dict,
     scrub_none_parameters,
 )
+from ansible_collections.amazon.aws.plugins.module_utils.waiter import custom_waiter_config
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import require_client_methods
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
@@ -1323,14 +1324,13 @@ def wait_for_cluster(client, module, waiter_name, changed=False, accept_failed=F
     name = module.params["name"]
     error_msg = wait_for_cluster_error(module, waiter_name)
     waiter = client.get_waiter(waiter_name)
-    wait_delay = module.params["wait_delay"]
-    attempts = 1 + int(remaining_wait_timeout(module, deadline, error_msg, changed=changed) / wait_delay)
+    timeout = remaining_wait_timeout(module, deadline, error_msg, changed=changed)
+    config = custom_waiter_config(timeout, default_pause=module.params["wait_delay"])
+    # custom_waiter_config rounds the attempts up; the last poll must start within the remaining timeout.
+    config["MaxAttempts"] = min(config["MaxAttempts"], 1 + timeout // config["Delay"])
 
     try:
-        waiter.wait(
-            name=name,
-            WaiterConfig={"Delay": wait_delay, "MaxAttempts": attempts},
-        )
+        waiter.wait(name=name, WaiterConfig=config)
     except (BotoCoreError, ClientError) as e:
         if accept_failed:
             cluster = describe_cluster(client, module, changed=changed)

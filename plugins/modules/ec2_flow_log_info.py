@@ -180,6 +180,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
 )
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.filters import (
+    MAX_FLOW_LOG_IDS_PER_REQUEST,
     ansible_dict_to_string_filter_list,
     filter_value_batches,
 )
@@ -187,9 +188,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
     query_list,
     require_client_methods,
 )
-
-# The EC2 model documents 1000 flow log IDs per call, but DescribeFlowLogs returns InternalError above 100.
-MAX_FLOW_LOG_IDS_PER_REQUEST = 100
 
 
 def main():

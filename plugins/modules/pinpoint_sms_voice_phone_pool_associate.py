@@ -344,6 +344,7 @@ def ensure_absent(client, module):
     if changed and is_last_phone_number(current, (origination_identity,)):
         # A DELETING pool is treated as missing, because deleting it disassociates its identities.
         # A shared pool must be described by the ARN the caller gave.
+        require_client_methods(module, client, "Pinpoint SMS Voice V2", {"describe_pools": ("PoolIds",)})
         if pool_is_deleting(client, module, module.params["pool_id"]):
             exit_result(module, False, None)
 
@@ -439,7 +440,6 @@ def main():
         methods["associate_origination_identity"] = origination_parameters
 
     if state == "absent":
-        methods["describe_pools"] = ("PoolIds",)
         methods["disassociate_origination_identity"] = tuple(
             parameter for parameter in origination_parameters if parameter != "ClientToken"
         )

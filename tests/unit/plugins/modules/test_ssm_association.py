@@ -417,6 +417,23 @@ def test_association_name_requires_sdk_support_on_create():
 
 
 @pytest.mark.parametrize(
+    ("overrides", "sent"),
+    [
+        ({}, ("ScheduleExpression", "Targets")),
+        ({"schedule_expression": None}, ("Targets",)),
+        ({"targets": None}, ("ScheduleExpression",)),
+        ({"schedule_expression": None, "targets": None}, ()),
+    ],
+)
+def test_create_and_update_check_only_the_options_they_send(overrides, sent):
+    _result, require_client_methods = run_main(FakeModule(params(**overrides), client=Mock()), [])
+
+    methods = require_client_methods.call_args.args[3]
+    assert methods["create_association"] == ("Name",) + sent
+    assert methods["update_association"] == ("AssociationId",) + sent
+
+
+@pytest.mark.parametrize(
     "overrides",
     [
         {"association_name": "ab"},
