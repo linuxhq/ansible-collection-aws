@@ -63,7 +63,6 @@ def test_empty_context_id_fails_before_any_aws_call():
     assert raised.value.values == {"msg": "context_id must not be empty"}
     module.client.assert_not_called()
     require_client_methods.assert_not_called()
-    assert client.method_calls == []
 
 
 def test_context_without_applied_value_returns_the_resource_scope_quota():

@@ -15,7 +15,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.waiter import (
 
 
 def require_positive_wait_bounds(module, always=False):
-    if not always and not module.params.get("wait"):
+    if not always and not module.params["wait"]:
         return
 
     for name in ("wait_delay", "wait_timeout"):

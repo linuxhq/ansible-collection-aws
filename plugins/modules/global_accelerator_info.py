@@ -342,10 +342,10 @@ def main():
     if accelerators:
         methods = {"list_tags_for_resource": ("ResourceArn",)}
         if include_listeners:
-            methods["list_listeners"] = ("AcceleratorArn", "MaxResults", "NextToken")
+            methods["list_listeners"] = ("AcceleratorArn", "NextToken")
 
         if include_endpoint_groups:
-            methods["list_endpoint_groups"] = ("ListenerArn", "MaxResults", "NextToken")
+            methods["list_endpoint_groups"] = ("ListenerArn", "NextToken")
 
         require_client_methods(module, client, "Global Accelerator", methods)
 

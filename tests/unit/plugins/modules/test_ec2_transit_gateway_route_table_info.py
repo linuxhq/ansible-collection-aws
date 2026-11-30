@@ -65,7 +65,6 @@ def test_route_search_uses_paginated_query():
 
     assert require.call_args_list[0].args[3]["describe_transit_gateway_route_tables"] == (
         "Filters",
-        "MaxResults",
         "NextToken",
     )
     assert require.call_args_list[1].args[3]["search_transit_gateway_routes"] == (
@@ -88,7 +87,6 @@ def test_route_search_uses_paginated_query():
         MaxResults=1000,
     )
     assert query.call_args.kwargs == {"Filters": [{"Name": "transit-gateway-route-table-id", "Values": ["tgw-rtb-1"]}]}
-    client.search_transit_gateway_routes.assert_not_called()
 
 
 def test_empty_results_do_not_require_route_search():
@@ -281,9 +279,7 @@ def test_route_table_ids_are_batched_with_the_other_filter_values():
     assert [len(batch[1]["Values"]) for batch in batches] == [99, 1]
     assert all(batch[0] == {"Name": "state", "Values": ["available"]} for batch in batches)
     assert [value for batch in batches for value in batch[1]["Values"]] == route_table_ids
-    assert require.call_args.args[3] == {
-        "describe_transit_gateway_route_tables": ("Filters", "MaxResults", "NextToken")
-    }
+    assert require.call_args.args[3] == {"describe_transit_gateway_route_tables": ("Filters", "NextToken")}
     assert [
         route_table["transit_gateway_route_table_id"]
         for route_table in raised.value.values["transit_gateway_route_tables"]

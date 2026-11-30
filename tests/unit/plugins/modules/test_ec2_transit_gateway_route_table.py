@@ -3,7 +3,6 @@ from unittest.mock import ANY, Mock, patch
 
 import pytest
 import yaml
-from botocore.session import get_session
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import sdk as sdk_utils
 from ansible_collections.linuxhq.aws.plugins.module_utils import tags as tag_utils
@@ -15,6 +14,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleInitialized,
     assert_module_contract,
     assert_module_rejects,
+    model_mock_client,
 )
 
 
@@ -194,7 +194,6 @@ def test_name_lookup_gates_only_describe_parameters():
         {
             "describe_transit_gateway_route_tables": (
                 "Filters",
-                "MaxResults",
                 "NextToken",
                 "TransitGatewayRouteTableIds",
             )
@@ -203,14 +202,8 @@ def test_name_lookup_gates_only_describe_parameters():
 
 
 def ec2_client_without_route_search_next_token():
-    """Return a mock client with the real EC2 model, without SearchTransitGatewayRoutes NextToken (botocore < 1.42.37)."""
-    client = Mock()
-    client._service_model = get_session().get_service_model("ec2")
-    client.meta.method_to_api_mapping = {
-        "describe_transit_gateway_route_tables": "DescribeTransitGatewayRouteTables",
-        "search_transit_gateway_routes": "SearchTransitGatewayRoutes",
-    }
-    return client
+    """Return a mock client with the real EC2 model; without_next_token drops SearchTransitGatewayRoutes NextToken."""
+    return model_mock_client("ec2")
 
 
 def without_next_token(parameters):
@@ -790,8 +783,13 @@ def test_route_search_delegates_to_query_list():
 
     assert result == routes
     assert query.call_args.args[2:4] == ("search_transit_gateway_routes", "Routes")
-    assert query.call_args.kwargs["TransitGatewayRouteTableId"] == "tgw-rtb-1"
-    client.search_transit_gateway_routes.assert_not_called()
+    # MaxResults is sent, so its SDK support stays gated.
+    assert query.call_args.kwargs == {
+        "changed": False,
+        "TransitGatewayRouteTableId": "tgw-rtb-1",
+        "Filters": [{"Name": "type", "Values": ["static"]}],
+        "MaxResults": 1000,
+    }
 
 
 @pytest.mark.usefixtures("attachments_found")
@@ -2039,7 +2037,7 @@ def test_attachment_lookup_support_is_checked_only_when_routes_name_attachments(
     methods = require_methods.call_args.args[3]
     assert ("describe_transit_gateway_attachments" in methods) is checked
     if checked:
-        assert methods["describe_transit_gateway_attachments"] == ("Filters", "MaxResults", "NextToken")
+        assert methods["describe_transit_gateway_attachments"] == ("Filters", "NextToken")
 
 
 def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated():
@@ -2071,3 +2069,63 @@ def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated():
     assert result.value.values["changed"] is False
     assert result.value.values["transit_gateway_route_table"]["transit_gateway_route_table_id"] == "tgw-rtb-1"
     client.create_transit_gateway_route_table.assert_not_called()
+
+
+def test_name_lookup_fails_on_several_matching_route_tables():
+    module = FakeModule({"transit_gateway_route_table_id": None, "transit_gateway_id": "tgw-1", "name": "main"})
+    listed = [named_table("tgw-rtb-1", "available"), named_table("tgw-rtb-2", "pending")]
+    with (
+        patch.object(plugin, "query_list", side_effect=listed_by_state(listed)),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.find_route_tables(Mock(), module)
+
+    assert raised.value.values == {
+        "msg": "More than one matching EC2 transit gateway route table was found",
+        "transit_gateway_route_table_ids": ["tgw-rtb-1", "tgw-rtb-2"],
+    }
+
+
+def test_route_table_missing_by_id_is_none():
+    error = plugin.ClientError(
+        {"Error": {"Code": "InvalidRouteTableID.NotFound", "Message": "gone"}}, "DescribeTransitGatewayRouteTables"
+    )
+    with patch.object(plugin, "paginated_query_with_retries", side_effect=error):
+        assert plugin.get_route_table_by_id(Mock(), FakeModule({}), "tgw-rtb-1") is None
+
+
+@pytest.mark.parametrize("state", ["deleting", "deleted"])
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_present_fails_on_a_deleted_route_table_by_id(state, check_mode):
+    client = Mock()
+    module = FakeModule(present_params(), check_mode=check_mode)
+    with (
+        patch.object(
+            plugin, "find_route_table", return_value={"State": state, "TransitGatewayRouteTableId": "tgw-rtb-1"}
+        ),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.ensure_present(client, module)
+
+    assert raised.value.values["msg"] == f"EC2 transit gateway route table tgw-rtb-1 is {state}"
+    assert raised.value.values["transit_gateway_route_table_id"] == "tgw-rtb-1"
+    assert raised.value.values.get("changed", False) is False
+    assert client.mock_calls == []
+
+
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_absent_leaves_a_deleted_route_table_by_id_unchanged(check_mode):
+    client = Mock()
+    module = FakeModule(present_params(state="absent", wait=True), check_mode=check_mode)
+    deleted = {"State": "deleted", "TransitGatewayRouteTableId": "tgw-rtb-1"}
+    with (
+        patch.object(plugin, "find_route_tables", return_value=[deleted]),
+        patch.object(plugin, "wait_for_route_table") as wait,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values["changed"] is False
+    assert raised.value.values["transit_gateway_route_table_id"] == "tgw-rtb-1"
+    wait.assert_not_called()
+    assert client.mock_calls == []

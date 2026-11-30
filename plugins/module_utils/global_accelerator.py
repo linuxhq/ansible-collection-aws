@@ -17,7 +17,7 @@ def list_accelerators(client, module):
         module,
         client,
         "Global Accelerator",
-        {"list_accelerators": ("MaxResults", "NextToken")},
+        {"list_accelerators": ("NextToken",)},
     )
     return query_list(
         module,

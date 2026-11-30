@@ -94,7 +94,7 @@ def main():
         module,
         client,
         "Notifications",
-        {"list_notification_hubs": ("maxResults", "nextToken")},
+        {"list_notification_hubs": ("nextToken",)},
     )
 
     notification_hubs = query_list(

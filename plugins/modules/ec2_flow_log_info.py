@@ -220,7 +220,7 @@ def main():
         module,
         client,
         "EC2",
-        {"describe_flow_logs": tuple(describe_parameters) + ("MaxResults", "NextToken")},
+        {"describe_flow_logs": tuple(describe_parameters) + ("NextToken",)},
     )
 
     # Each request covers one batch of IDs and one batch of filters, so together they cover every pair.

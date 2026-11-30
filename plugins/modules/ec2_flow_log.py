@@ -1139,7 +1139,7 @@ def main():
         module,
         client,
         "EC2",
-        {"describe_flow_logs": ("Filter", "MaxResults", "NextToken", "FlowLogIds")},
+        {"describe_flow_logs": ("Filter", "NextToken", "FlowLogIds")},
     )
 
     if state == "present":

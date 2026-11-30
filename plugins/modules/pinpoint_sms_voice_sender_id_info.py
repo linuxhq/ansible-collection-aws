@@ -254,7 +254,7 @@ def main():
         client,
         "Pinpoint SMS Voice V2",
         {
-            "describe_sender_ids": tuple(dict.fromkeys((*request, "MaxResults", "NextToken"))),
+            "describe_sender_ids": tuple(request) + ("NextToken",),
         },
     )
 

@@ -35,7 +35,6 @@ def test_repository_filters_are_sent_to_ecr():
     assert require.call_args.args[3] == {
         "describe_repositories": (
             "repositoryNames",
-            "maxResults",
             "nextToken",
         )
     }
@@ -53,14 +52,15 @@ def repository(name):
     return {"repositoryArn": f"arn:aws:ecr:us-east-1:123456789012:repository/{name}", "repositoryName": name}
 
 
-def test_missing_repository_keeps_the_repositories_that_exist():
+@pytest.mark.parametrize("registry_id", [None, "123456789012"])
+def test_missing_repository_keeps_the_repositories_that_exist(registry_id):
     module = FakeModule(
-        {"registry_id": None, "repository_names": ["app", "missing", "web"]},
+        {"registry_id": registry_id, "repository_names": ["app", "missing", "web"]},
         client=Mock(),
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require,
         patch.object(
             plugin,
             "paginated_query_with_retries",
@@ -76,12 +76,12 @@ def test_missing_repository_keeps_the_repositories_that_exist():
         plugin.main()
 
     assert [repo["repository_name"] for repo in raised.value.values["repositories"]] == ["app", "web"]
-    assert [describe.kwargs["repositoryNames"] for describe in query.call_args_list] == [
-        ["app", "missing", "web"],
-        ["app"],
-        ["missing"],
-        ["web"],
+    # Every request, including the per-name retries, is sent to the requested registry.
+    registry = {"registryId": registry_id} if registry_id else {}
+    assert [describe.kwargs for describe in query.call_args_list] == [
+        dict(registry, repositoryNames=names) for names in (["app", "missing", "web"], ["app"], ["missing"], ["web"])
     ]
+    assert require.call_args.args[3] == {"describe_repositories": (*registry, "repositoryNames", "nextToken")}
 
 
 def test_single_missing_repository_returns_an_empty_list():

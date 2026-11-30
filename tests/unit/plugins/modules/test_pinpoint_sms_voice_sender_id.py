@@ -634,9 +634,7 @@ def test_sdk_methods_are_checked_before_writes():
         "tag_resource",
     ]
     assert trace.mock_calls[:3] == [
-        call.require(
-            module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("MaxResults", "NextToken", "SenderIds")}
-        ),
+        call.require(module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("NextToken", "SenderIds")}),
         call.require(module, client, "Pinpoint SMS Voice V2", {"list_tags_for_resource": ("ResourceArn",)}),
         call.require(
             module,

@@ -899,7 +899,7 @@ def main():
     require_positive_wait_bounds(module, always=state == "present")
 
     client = module.client("route53resolver", retry_decorator=AWSRetry.jittered_backoff())
-    methods = {"list_resolver_rules": ("Filters", "MaxResults", "NextToken")}
+    methods = {"list_resolver_rules": ("Filters", "NextToken")}
     if state == "present":
         create_parameters = (
             "CreatorRequestId",
@@ -914,7 +914,7 @@ def main():
 
         methods["create_resolver_rule"] = create_parameters
         methods["get_resolver_rule"] = ("ResolverRuleId",)
-        methods["list_tags_for_resource"] = ("MaxResults", "NextToken", "ResourceArn")
+        methods["list_tags_for_resource"] = ("NextToken", "ResourceArn")
         methods["update_resolver_rule"] = ("Config", "ResolverRuleId")
         if tags:
             methods["tag_resource"] = ("ResourceArn", "Tags")

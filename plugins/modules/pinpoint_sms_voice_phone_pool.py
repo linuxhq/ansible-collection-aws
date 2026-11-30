@@ -395,7 +395,7 @@ def wait_for_pool_active(client, module, pool_id, changed=False):
 
     while time.monotonic() < deadline:
         pool = describe_pool(client, module, pool_id, changed=changed)
-        if pool is None and module.params.get("state") == "absent":
+        if pool is None and module.params["state"] == "absent":
             return {}
 
         # A pool missing before it is first seen may not be visible yet, so only a later absence is a deletion.
@@ -414,7 +414,7 @@ def wait_for_pool_active(client, module, pool_id, changed=False):
             return pool
 
         if status == "DELETING":
-            if module.params.get("state") == "absent":
+            if module.params["state"] == "absent":
                 return pool
 
             module.fail_json(
@@ -665,7 +665,7 @@ def pool_changes(module, current, tags):
     ):
         update_request["DeletionProtectionEnabled"] = deletion_protection_enabled
 
-    current_tags = boto3_tag_list_to_ansible_dict((current or {}).get("Tags", []))
+    current_tags = boto3_tag_list_to_ansible_dict(current["Tags"] if current is not None else [])
     tags_to_set, tag_keys_to_unset = compare_aws_tags(
         current_tags,
         tags,
@@ -682,7 +682,7 @@ def pool_changes(module, current, tags):
 
 def pool_reference(module, pool):
     """Return the identifier to address a pool by; a shared pool given by ARN must be addressed by that ARN."""
-    return module.params.get("pool_id") or pool["PoolId"]
+    return module.params["pool_id"] or pool["PoolId"]
 
 
 def ensure_present(client, module, tags):
@@ -692,7 +692,7 @@ def ensure_present(client, module, tags):
     wait = module.params["wait"]
     listed_pool_ids = set()
     current = find_pool(client, module, listed_pool_ids)
-    if current is None and module.params.get("pool_id") is not None:
+    if current is None and module.params["pool_id"] is not None:
         module.fail_json(msg=f"Pinpoint SMS Voice V2 pool {module.params['pool_id']} does not exist")
 
     # AWS rejects creating a pool from a phone number without its country, which check mode would otherwise predict.
@@ -718,7 +718,7 @@ def ensure_present(client, module, tags):
         module.fail_json(msg=f"Cannot modify message_type for existing Pinpoint SMS Voice V2 pool {current['PoolId']}")
 
     # With wait, the changes are calculated, and their tags checked, from the settled pool.
-    if wait and not module.check_mode and current is not None and current.get("Status") != "ACTIVE":
+    if wait and not module.check_mode and current is not None and current["Status"] != "ACTIVE":
         current = pool_with_details(
             client, module, wait_for_pool_active(client, module, pool_reference(module, current))
         )
@@ -727,7 +727,7 @@ def ensure_present(client, module, tags):
 
     changed = current is None or bool(update_request or tags_to_set or tag_keys_to_unset)
 
-    if current is not None and current.get("Status") != "ACTIVE" and (wait or changed):
+    if current is not None and current["Status"] != "ACTIVE" and (wait or changed):
         if module.check_mode:
             # A real run first waits for the pool to become ACTIVE.
             current = dict(current, Status="ACTIVE")
@@ -811,8 +811,8 @@ def ensure_present(client, module, tags):
                     )
 
                 current.pop("ResponseMetadata", None)
-                current["OriginationIdentities"] = previous.get("OriginationIdentities", [])
-                current["Tags"] = previous.get("Tags", [])
+                current["OriginationIdentities"] = previous["OriginationIdentities"]
+                current["Tags"] = previous["Tags"]
 
                 if (tags_to_set or tag_keys_to_unset) and current.get("Status") != "ACTIVE":
                     active = wait_for_pool_active(client, module, pool_reference(module, current), changed=True)
@@ -918,7 +918,7 @@ def main():
 
     client = module.client("pinpoint-sms-voice-v2", retry_decorator=AWSRetry.jittered_backoff())
     # Waits and re-reads describe by PoolIds on every path.
-    describe_parameters = ("PoolIds", "MaxResults", "NextToken")
+    describe_parameters = ("PoolIds", "NextToken")
     if module.params["pool_id"] is None:
         describe_parameters += ("Owner",)
 
@@ -939,11 +939,7 @@ def main():
             create_parameters += ("IsoCountryCode",)
 
         methods["create_pool"] = create_parameters
-        methods["list_pool_origination_identities"] = (
-            "PoolId",
-            "MaxResults",
-            "NextToken",
-        )
+        methods["list_pool_origination_identities"] = ("PoolId", "NextToken")
         methods["list_tags_for_resource"] = ("ResourceArn",)
         if module.params["pool_id"] is not None or module.params["tags"] is not None:
             methods["tag_resource"] = ("ResourceArn", "Tags")

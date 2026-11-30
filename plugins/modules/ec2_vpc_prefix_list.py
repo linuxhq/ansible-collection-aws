@@ -725,7 +725,6 @@ def get_current(client, module, owner_id, changed=False):
         "EC2",
         {
             "get_managed_prefix_list_entries": (
-                "MaxResults",
                 "NextToken",
                 "PrefixListId",
             )
@@ -1033,7 +1032,7 @@ def main():
         module,
         client,
         "EC2",
-        {"describe_managed_prefix_lists": ("Filters", "MaxResults", "NextToken")},
+        {"describe_managed_prefix_lists": ("Filters", "NextToken")},
     )
 
     owner_id = get_aws_account_id(module)

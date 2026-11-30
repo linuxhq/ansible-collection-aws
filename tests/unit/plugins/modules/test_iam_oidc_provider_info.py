@@ -81,12 +81,17 @@ def test_url_lookup_returns_the_matched_provider_as_a_list(found):
     )
 
 
-def test_missing_provider_arn_returns_an_empty_list():
+@pytest.mark.parametrize("found", [True, False])
+def test_provider_arn_lookup_returns_the_provider_or_an_empty_list(found):
     client = Mock()
-    client.get_open_id_connect_provider.side_effect = ClientError(
-        {"Error": {"Code": "NoSuchEntity", "Message": "missing"}}, "GetOpenIDConnectProvider"
-    )
-    module = FakeModule({"arn": "arn:missing", "url": None}, client=client)
+    if found:
+        client.get_open_id_connect_provider.return_value = {"Url": "example.com", "ResponseMetadata": {}}
+    else:
+        client.get_open_id_connect_provider.side_effect = ClientError(
+            {"Error": {"Code": "NoSuchEntity", "Message": "missing"}}, "GetOpenIDConnectProvider"
+        )
+
+    module = FakeModule({"arn": "arn:provider", "url": None}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -95,4 +100,35 @@ def test_missing_provider_arn_returns_an_empty_list():
     ):
         plugin.main()
 
-    assert raised.value.values["open_id_connect_providers"] == []
+    assert raised.value.values["open_id_connect_providers"] == (
+        [{"open_id_connect_provider_arn": "arn:provider", "url": "example.com"}] if found else []
+    )
+    client.get_open_id_connect_provider.assert_called_once_with(OpenIDConnectProviderArn="arn:provider", aws_retry=True)
+    client.list_open_id_connect_providers.assert_not_called()
+
+
+def test_listed_provider_deleted_before_it_is_read_is_omitted():
+    client = Mock()
+    client.get_open_id_connect_provider.side_effect = [
+        ClientError({"Error": {"Code": "NoSuchEntity", "Message": "gone"}}, "GetOpenIDConnectProvider"),
+        {"Url": "kept.example.com"},
+    ]
+    module = FakeModule({"arn": None, "url": None}, client=client)
+    summaries = [
+        {"Arn": "arn:aws:iam::1:oidc-provider/gone.example.com"},
+        {"Arn": "arn:aws:iam::1:oidc-provider/kept.example.com"},
+    ]
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "list_provider_summaries", return_value=summaries),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.main()
+
+    assert raised.value.values == {
+        "changed": False,
+        "open_id_connect_providers": [
+            {"open_id_connect_provider_arn": "arn:aws:iam::1:oidc-provider/kept.example.com", "url": "kept.example.com"}
+        ],
+    }

@@ -46,9 +46,10 @@ def test_module_contract():
 
 
 def test_cloudfront_scope_is_uppercase_for_aws():
-    _result, _require, query_list = run(FakeModule(params(scope="cloudfront"), client=Mock()), [])
+    result, _require, query_list = run(FakeModule(params(scope="cloudfront"), client=Mock()), [])
 
     assert query_list.call_args.kwargs["Scope"] == "CLOUDFRONT"
+    assert result.values == {"changed": False, "ip_sets": [], "scope": "cloudfront"}
 
 
 def test_tags_are_returned_with_their_case():

@@ -96,7 +96,7 @@ def ensure_present(module, client, params):
     changed = account["account_name"] != name
     if changed:
         if not module.check_mode:
-            require_client_methods(module, client, "Account", {"put_account_name": ("AccountId", "AccountName")})
+            require_client_methods(module, client, "Account", {"put_account_name": ("AccountName", *params)})
             try:
                 client.put_account_name(AccountName=name, **params, aws_retry=True)
             except (BotoCoreError, ClientError) as e:
@@ -119,7 +119,7 @@ def main():
     )
     params = account_parameters(module)
     client = module.client("account", retry_decorator=AWSRetry.jittered_backoff())
-    require_client_methods(module, client, "Account", {"get_account_information": ("AccountId",)})
+    require_client_methods(module, client, "Account", {"get_account_information": tuple(params)})
     ensure_present(module, client, params)
 
 

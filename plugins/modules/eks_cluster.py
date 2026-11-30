@@ -1484,7 +1484,7 @@ def wait_for_cluster_updates(client, module, deadline=None):
         "EKS",
         {
             "describe_update": ("name", "updateId"),
-            "list_updates": ("maxResults", "name", "nextToken"),
+            "list_updates": ("name", "nextToken"),
         },
     )
     try:
@@ -1916,6 +1916,9 @@ def ensure_present(client, module, deadline=None):
             )
         )
 
+    # An access change in the same run is applied before the remote network and Auto Mode updates checked below.
+    cluster_access_config = changes.get("accessConfig") or current.get("accessConfig") or {}
+
     # EKS keeps the cluster's networks for an omitted list, rejects remote pod networks without remote node networks,
     # and accepts empty remote node networks only together with empty remote pod networks.
     remote_network_config = changes.get("remoteNetworkConfig")
@@ -1928,8 +1931,7 @@ def ensure_present(client, module, deadline=None):
                 msg="remote_network_config.remote_pod_networks must be an empty list when no remote node networks remain"
             )
 
-        # EKS rejects remote networks on a CONFIG_MAP cluster; an access change in the same run is applied first.
-        cluster_access_config = changes.get("accessConfig") or current.get("accessConfig") or {}
+        # EKS rejects remote networks on a CONFIG_MAP cluster.
         if cluster_access_config.get("authenticationMode") == "CONFIG_MAP":
             module.fail_json(
                 msg="remote_network_config requires access_config.authentication_mode API or API_AND_CONFIG_MAP"
@@ -1986,9 +1988,7 @@ def ensure_present(client, module, deadline=None):
                 )
             )
 
-        # EKS Auto Mode requires access entries, which a CONFIG_MAP cluster lacks; an access change in the same run is
-        # applied first.
-        cluster_access_config = changes.get("accessConfig") or current.get("accessConfig") or {}
+        # EKS Auto Mode requires access entries, which a CONFIG_MAP cluster lacks.
         if enabled["computeConfig"] is True and cluster_access_config.get("authenticationMode") == "CONFIG_MAP":
             module.fail_json(
                 msg=(
@@ -2227,8 +2227,8 @@ def ensure_absent(client, module):
             "delete_cluster": ("name",),
             "describe_fargate_profile": ("clusterName", "fargateProfileName"),
             "describe_nodegroup": ("clusterName", "nodegroupName"),
-            "list_fargate_profiles": ("clusterName", "maxResults", "nextToken"),
-            "list_nodegroups": ("clusterName", "maxResults", "nextToken"),
+            "list_fargate_profiles": ("clusterName", "nextToken"),
+            "list_nodegroups": ("clusterName", "nextToken"),
         },
     )
     try:

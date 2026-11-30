@@ -193,7 +193,7 @@ def main():
         module,
         client,
         "IAM",
-        {"list_account_aliases": ("Marker", "MaxItems")},
+        {"list_account_aliases": ("Marker",)},
     )
 
     if state == "present":

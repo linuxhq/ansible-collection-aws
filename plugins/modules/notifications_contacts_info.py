@@ -121,9 +121,7 @@ def main():
                 msg=f"Unable to get AWS Notifications contact {arn}",
             )
     else:
-        require_client_methods(
-            module, client, "NotificationsContacts", {"list_email_contacts": ("maxResults", "nextToken")}
-        )
+        require_client_methods(module, client, "NotificationsContacts", {"list_email_contacts": ("nextToken",)})
         email_contacts = query_list(
             module,
             client,

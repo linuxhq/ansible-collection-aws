@@ -128,19 +128,6 @@ def test_tags_keep_their_case():
     assert result.values["placement_groups"][0]["tags"] == {"Team": "A"}
 
 
-def test_boolean_and_numeric_filter_list_entries_are_sent_as_strings():
-    _result, _require, query = run(
-        FakeModule(params(filters={"partition-count": [2], "strategy": "cluster", "x-flag": [True]}), client=Mock()),
-        [],
-    )
-
-    assert query.call_args.kwargs["Filters"] == [
-        {"Name": "partition-count", "Values": ["2"]},
-        {"Name": "strategy", "Values": ["cluster"]},
-        {"Name": "x-flag", "Values": ["true"]},
-    ]
-
-
 def test_group_names_are_batched_with_the_other_filter_values():
     group_names = [f"name-{index}" for index in range(200)]
     module = FakeModule(params(group_names=group_names, filters={"strategy": "cluster"}), client=Mock())

@@ -71,7 +71,6 @@ def test_sdk_validation_matches_used_parameters():
         "list_certificates": (
             "CertificateStatuses",
             "Includes",
-            "MaxItems",
             "NextToken",
         ),
     }

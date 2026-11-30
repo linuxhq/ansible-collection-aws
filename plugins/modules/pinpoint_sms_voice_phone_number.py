@@ -501,7 +501,7 @@ def wait_for_phone_number_active(client, module, phone_number_id, tags=None, cha
 
     while time.monotonic() < deadline:
         found_phone_number = get_phone_number(client, module, phone_number_id, changed=changed)
-        if found_phone_number is None and module.params.get("state") == "absent":
+        if found_phone_number is None and module.params["state"] == "absent":
             return {}
 
         # A number missing before it is first seen may not be visible yet, so only a later absence is a release.
@@ -520,7 +520,7 @@ def wait_for_phone_number_active(client, module, phone_number_id, tags=None, cha
         status = phone_number.get("Status")
 
         if status == "ACTIVE":
-            if module.params.get("state") == "present":
+            if module.params["state"] == "present":
                 phone_number = dict(phone_number)
                 if tags is None:
                     tags = ansible_dict_to_boto3_tag_list(
@@ -532,7 +532,7 @@ def wait_for_phone_number_active(client, module, phone_number_id, tags=None, cha
             return phone_number
 
         if status == "DELETED":
-            if module.params.get("state") == "absent":
+            if module.params["state"] == "absent":
                 return phone_number
 
             module.fail_json(
@@ -675,7 +675,7 @@ def ensure_absent(client, module):
         if current["Status"] != "ACTIVE":
             current = wait_for_phone_number_active(client, module, phone_number_id)
             # Deleted elsewhere during the wait; this run changed nothing.
-            if not current or current.get("Status") == "DELETED":
+            if not current or current["Status"] == "DELETED":
                 exit_result(module, False, None)
 
         pool_id = current.get("PoolId")
@@ -693,7 +693,7 @@ def ensure_absent(client, module):
             }
             methods["disassociate_origination_identity"] = tuple(disassociate_request)
 
-        if current.get("DeletionProtectionEnabled"):
+        if current["DeletionProtectionEnabled"]:
             methods["update_phone_number"] = ("DeletionProtectionEnabled", "PhoneNumberId")
 
         require_client_methods(module, client, "Pinpoint SMS Voice V2", methods)
@@ -718,10 +718,10 @@ def ensure_absent(client, module):
             else:
                 mutated = True
                 current = wait_for_phone_number_active(client, module, phone_number_id, changed=True)
-                if not current or current.get("Status") == "DELETED":
+                if not current or current["Status"] == "DELETED":
                     exit_result(module, True, None)
 
-        if current.get("DeletionProtectionEnabled"):
+        if current["DeletionProtectionEnabled"]:
             try:
                 client.update_phone_number(
                     PhoneNumberId=phone_number_id,
@@ -829,7 +829,7 @@ def ensure_present(client, module, tags):
 
     if current is not None:
         current, updates, tags_to_set, tag_keys_to_unset = phone_number_changes(client, module, current, tags)
-        if current.get("Status") != "ACTIVE" and (wait or updates or tags_to_set or tag_keys_to_unset):
+        if current["Status"] != "ACTIVE" and (wait or updates or tags_to_set or tag_keys_to_unset):
             if module.check_mode:
                 # A real run first waits for the number to become ACTIVE.
                 current = dict(current, Status="ACTIVE")
@@ -839,7 +839,7 @@ def ensure_present(client, module, tags):
                     client,
                     module,
                     module.params["phone_number_id"] or current["PhoneNumberId"],
-                    tags=current.get("Tags"),
+                    tags=current["Tags"],
                 )
                 current, updates, tags_to_set, tag_keys_to_unset = phone_number_changes(client, module, current, tags)
 
@@ -1061,7 +1061,7 @@ def main():
 
     client = module.client("pinpoint-sms-voice-v2", retry_decorator=AWSRetry.jittered_backoff())
     # Waits and re-reads describe by PhoneNumberIds on every path.
-    describe_parameters = ("MaxResults", "NextToken", "PhoneNumberIds")
+    describe_parameters = ("NextToken", "PhoneNumberIds")
     if not module.params["phone_number_id"]:
         describe_parameters += ("Filters", "Owner") if state == "present" else ("Owner",)
 

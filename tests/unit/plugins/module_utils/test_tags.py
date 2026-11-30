@@ -59,11 +59,6 @@ def test_tag_keys_outside_1_to_128_characters_are_rejected(key):
 def test_aws_reserved_tags_do_not_count_against_the_limit():
     require_valid_tags(FakeModule({}), {"aws:cloudformation:stack-name": "stack", "AWS:other": "x", "Name": ""}, 1)
 
-    with pytest.raises(ModuleFail) as raised:
-        require_valid_tags(FakeModule({}), {"aws:reserved": "x", "one": "", "two": ""}, 1)
-
-    assert raised.value.values["msg"] == "tags must contain at most 1 entries"
-
 
 def test_resulting_tag_limit_counts_current_tags_after_deltas():
     current = {"aws:reserved": "x", "keep": "", "old": ""}

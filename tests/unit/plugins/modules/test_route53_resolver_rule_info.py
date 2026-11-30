@@ -26,35 +26,78 @@ def test_documented_returns_cover_the_sdk_shapes():
     assert_documents_shape(contains["associations"]["contains"], "route53resolver", "ResolverRuleAssociation")
 
 
-def test_empty_unfiltered_rules_skip_association_query():
-    module = FakeModule({"filters": None}, client=Mock())
+@pytest.mark.parametrize(
+    "filters, request_kwargs",
+    [
+        (None, {}),
+        ({"name": ["missing"]}, {"Filters": [{"Name": "name", "Values": ["missing"]}]}),
+    ],
+)
+def test_empty_rules_skip_association_query(filters, request_kwargs):
+    client = Mock()
+    module = FakeModule({"filters": filters}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "query_list", return_value=[]) as query,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    # With no rules, only the listing call is made and checked.
-    query.assert_called_once()
-    require.assert_called_once()
-    assert require.call_args.args[3] == {"list_resolver_rules": ("Filters", "MaxResults", "NextToken")}
-
-
-def test_empty_filtered_rules_skip_association_query():
-    module = FakeModule({"filters": {"name": ["missing"]}}, client=Mock())
-    query = Mock(return_value=[])
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", query),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
-    assert query.call_count == 1
-    assert raised.value.values["resolver_rules"] == []
+    # With no rules, only the listing call is made and checked; filters are sent as Filters.
+    query.assert_called_once_with(
+        module,
+        client,
+        "list_resolver_rules",
+        "ResolverRules",
+        "Unable to list AWS Route53 Resolver rules",
+        **request_kwargs,
+    )
+    require.assert_called_once_with(
+        module, client, "Route53 Resolver", {"list_resolver_rules": ("Filters", "NextToken")}
+    )
+    assert raised.value.values == {"changed": False, "resolver_rules": []}
+
+
+@pytest.mark.parametrize(
+    "filters, association_kwargs",
+    [
+        (None, {}),
+        # A filtered listing reads only the associations of the rules it found.
+        ({"name": ["main"]}, {"Filters": [{"Name": "ResolverRuleId", "Values": ["rule-1", "rule-2"]}]}),
+    ],
+)
+def test_associations_are_listed_for_the_found_rules(filters, association_kwargs):
+    client = Mock()
+    module = FakeModule({"filters": filters}, client=client)
+    rules = [{"Arn": "arn:rule-1", "Id": "rule-1"}, {"Arn": "arn:rule-2", "Id": "rule-2"}]
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "query_list", side_effect=[rules, []]) as query,
+        patch.object(plugin, "paginated_query_with_retries", return_value={"Tags": []}),
+        pytest.raises(ModuleExit),
+    ):
+        plugin.main()
+
+    assert query.call_args_list[1].args[2] == "list_resolver_rule_associations"
+    assert query.call_args_list[1].kwargs == association_kwargs
+
+
+def test_rule_deleted_during_listing_is_dropped():
+    module = FakeModule({"filters": None}, client=Mock())
+    rules = [{"Arn": "arn:rule-1", "Id": "rule-1"}, {"Arn": "arn:rule-2", "Id": "rule-2"}]
+    missing = ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}}, "ListTagsForResource")
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "query_list", side_effect=[rules, []]),
+        patch.object(plugin, "paginated_query_with_retries", side_effect=[missing, {"Tags": []}]),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.main()
+
+    assert [rule["id"] for rule in raised.value.values["resolver_rules"]] == ["rule-2"]
 
 
 def test_associations_are_grouped_by_rule_and_expose_vpc_ids():

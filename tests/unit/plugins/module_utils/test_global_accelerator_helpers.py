@@ -64,9 +64,7 @@ def test_list_accelerators_checks_the_sdk_and_lists_every_accelerator():
     ):
         assert list_accelerators(client, module) == accelerators
 
-    require.assert_called_once_with(
-        module, client, "Global Accelerator", {"list_accelerators": ("MaxResults", "NextToken")}
-    )
+    require.assert_called_once_with(module, client, "Global Accelerator", {"list_accelerators": ("NextToken",)})
     query_list.assert_called_once_with(
         module, client, "list_accelerators", "Accelerators", "Unable to list AWS Global Accelerator accelerators"
     )

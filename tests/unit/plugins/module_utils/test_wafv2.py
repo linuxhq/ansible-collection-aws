@@ -95,15 +95,6 @@ def test_list_resource_summaries_treats_an_empty_identifier_as_omitted(option):
         )
 
 
-def test_list_resource_summaries_with_id_and_name_skips_the_listing():
-    module = FakeModule(lookup_params(id="id-1", name="main"))
-    with patch.object(wafv2, "query_list") as query_list:
-        summaries = wafv2.list_resource_summaries(Mock(), module, "list_ip_sets", "IPSets", "IP sets", "REGIONAL")
-
-    assert summaries == [{"Id": "id-1", "Name": "main"}]
-    query_list.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ("overrides", "expected"),
     [

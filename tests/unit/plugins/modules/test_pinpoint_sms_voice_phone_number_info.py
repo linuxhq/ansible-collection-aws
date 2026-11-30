@@ -161,24 +161,27 @@ def test_id_lookup_fails_on_other_errors():
     assert raised.value.values["msg"] == "Unable to describe Pinpoint SMS Voice V2 phone number phone-1"
 
 
-def test_empty_result_does_not_require_tag_operations():
+# Without owner or phone_number_ids, the listing defaults to the account's own numbers.
+@pytest.mark.parametrize("owner", [None, "SELF"])
+def test_empty_result_does_not_require_tag_operations(owner):
     module = FakeModule(
         {
             "filters": None,
             "max_results": None,
-            "owner": "SELF",
+            "owner": owner,
             "phone_number_ids": None,
         }
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "query_list", return_value=[]),
+        patch.object(plugin, "query_list", return_value=[]) as query_list,
         pytest.raises(ModuleExit),
     ):
         plugin.main()
 
-    assert require.call_args.args[3] == {"describe_phone_numbers": ("Owner", "MaxResults", "NextToken")}
+    assert require.call_args.args[3] == {"describe_phone_numbers": ("Owner", "NextToken")}
+    assert query_list.call_args.kwargs == {"Owner": "SELF"}
 
 
 def test_more_than_five_ids_are_described_one_at_a_time():
@@ -243,7 +246,6 @@ def test_phone_numbers_are_enriched_with_tags():
             {
                 "describe_phone_numbers": (
                     "Owner",
-                    "MaxResults",
                     "NextToken",
                 )
             },

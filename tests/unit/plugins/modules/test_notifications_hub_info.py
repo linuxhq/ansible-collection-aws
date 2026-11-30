@@ -46,5 +46,5 @@ def test_returns_normalized_hubs():
         module,
         module.client(),
         "Notifications",
-        {"list_notification_hubs": ("maxResults", "nextToken")},
+        {"list_notification_hubs": ("nextToken",)},
     )

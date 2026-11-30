@@ -104,9 +104,10 @@ def test_tags_are_returned_with_their_case():
 
 
 def test_regional_scope_is_uppercase_for_aws():
-    _result, _require, query_list = run(FakeModule(params(), client=Mock()), [])
+    result, _require, query_list = run(FakeModule(params(), client=Mock()), [])
 
     assert query_list.call_args.kwargs["Scope"] == "REGIONAL"
+    assert result.values == {"changed": False, "web_acls": [], "scope": "regional"}
 
 
 def test_non_utf8_search_string_bytes_are_replaced():

@@ -6,6 +6,8 @@ from botocore.exceptions import ClientError, WaiterError
 from botocore.session import Session
 from botocore.stub import Stubber
 
+from ansible_collections.amazon.aws.plugins.module_utils.retries import RetryingBotoClientWrapper
+
 from ansible_collections.linuxhq.aws.plugins.module_utils import sdk as sdk_utils
 from ansible_collections.linuxhq.aws.plugins.modules import eks_cluster as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules import utils
@@ -26,7 +28,8 @@ class FakeModule(utils.FakeModule):
 
 def eks_params(**overrides):
     params = dict.fromkeys(plugin.CREATE_FIELDS)
-    params.update(name="example", tags=None, purge_tags=True, wait=False)
+    # The argument spec defaults bootstrap_self_managed_addons to true.
+    params.update(bootstrap_self_managed_addons=True, name="example", tags=None, purge_tags=True, wait=False)
     params.update(overrides)
     return params
 
@@ -50,7 +53,7 @@ def test_sdk_validation_starts_with_lookup_only():
 
 
 def test_sdk_validation_checks_nested_vpc_parameters():
-    client = eks_client()
+    client = utils.model_client("eks")
     module = FakeModule({})
     plugin.require_nested_request_parameters(
         module, client, "UpdateClusterConfig", {"resourcesVpcConfig": {"endpointPublicAccess": False}}
@@ -337,8 +340,8 @@ def test_absent_tolerates_cluster_disappearing_during_delete():
             "delete_cluster": ("name",),
             "describe_fargate_profile": ("clusterName", "fargateProfileName"),
             "describe_nodegroup": ("clusterName", "nodegroupName"),
-            "list_fargate_profiles": ("clusterName", "maxResults", "nextToken"),
-            "list_nodegroups": ("clusterName", "maxResults", "nextToken"),
+            "list_fargate_profiles": ("clusterName", "nextToken"),
+            "list_nodegroups": ("clusterName", "nextToken"),
         },
     )
     assert raised.value.values["changed"] is False
@@ -718,6 +721,7 @@ def test_deleting_cluster_waits_then_recreates():
     wait_for_cluster.assert_called_once_with(client, module, "cluster_deleted", deadline=ANY)
     assert require.call_args.args[3] == {
         "create_cluster": (
+            "bootstrapSelfManagedAddons",
             "resourcesVpcConfig",
             "roleArn",
             "name",
@@ -1260,13 +1264,14 @@ def test_delete_waits_for_in_progress_cluster_updates_first():
     assert calls == ["delete"]
 
 
-def eks_client():
-    return Session().create_client(
-        "eks",
-        region_name="us-east-1",
-        aws_access_key_id="EXAMPLE",
-        aws_secret_access_key="EXAMPLE",
-    )
+def test_missing_cluster_is_described_as_none():
+    raw_client = utils.model_client("eks")
+    client = RetryingBotoClientWrapper(raw_client, plugin.AWSRetry.jittered_backoff(delay=0))
+    with Stubber(raw_client) as stubber:
+        stubber.add_client_error("describe_cluster", "ResourceNotFoundException", expected_params={"name": "example"})
+        assert plugin.describe_cluster(client, FakeModule({"name": "example"})) is None
+
+    stubber.assert_no_pending_responses()
 
 
 @pytest.mark.parametrize(
@@ -1278,7 +1283,7 @@ def eks_client():
     ],
 )
 def test_cluster_waiter_stops_on_a_terminal_state(waiter_name, status, state):
-    client = eks_client()
+    client = utils.model_client("eks")
     module = FakeModule({"name": "example", "wait_delay": 15, "wait_timeout": 1200})
     with Stubber(client) as stubber, pytest.raises(ModuleFail) as raised:
         stubber.add_response(
@@ -1856,7 +1861,7 @@ def test_auto_mode_request_keeps_supplied_compute_settings(compute_config, expec
 
 @pytest.mark.parametrize("status", ["CREATING", "UPDATING"])
 def test_absent_deletes_a_cluster_that_fails_while_waiting(status):
-    client = eks_client()
+    client = utils.model_client("eks")
     client.delete_cluster = Mock()
     module = FakeModule({"name": "example", "wait": False, "wait_delay": 15, "wait_timeout": 1200})
     cluster = {"name": "example", "arn": "arn:example"}
@@ -1888,7 +1893,7 @@ def test_absent_deletes_a_cluster_that_fails_while_waiting(status):
 
 @pytest.mark.parametrize("status", ["CREATING", "UPDATING"])
 def test_absent_reports_absent_when_a_waited_cluster_disappears(status):
-    client = eks_client()
+    client = utils.model_client("eks")
     client.delete_cluster = Mock()
     module = FakeModule({"name": "example", "wait": False, "wait_delay": 15, "wait_timeout": 1200})
     cluster = {"name": "example", "arn": "arn:example"}
@@ -1915,7 +1920,7 @@ def test_absent_reports_absent_when_a_waited_cluster_disappears(status):
 
 
 def test_absent_still_fails_when_a_waited_cluster_is_still_in_transition():
-    client = eks_client()
+    client = utils.model_client("eks")
     module = FakeModule({"name": "example", "wait": False, "wait_delay": 15, "wait_timeout": 1200})
     cluster = {"name": "example", "arn": "arn:example"}
     with (
@@ -1938,7 +1943,7 @@ def test_absent_still_fails_when_a_waited_cluster_is_still_in_transition():
     ],
 )
 def test_absent_reports_unchanged_when_a_waited_cluster_starts_deleting(wait, expected):
-    client = eks_client()
+    client = utils.model_client("eks")
     client.delete_cluster = Mock()
     module = FakeModule({"name": "example", "wait": wait, "wait_delay": 15, "wait_timeout": 1200})
     cluster = {"name": "example", "arn": "arn:example"}
@@ -2150,7 +2155,7 @@ def test_cluster_updates_describe_history_once_and_poll_only_in_progress_updates
         "EKS",
         {
             "describe_update": ("name", "updateId"),
-            "list_updates": ("maxResults", "name", "nextToken"),
+            "list_updates": ("name", "nextToken"),
         },
     )
     assert [c.kwargs["updateId"] for c in client.describe_update.call_args_list] == [
@@ -2716,6 +2721,7 @@ def test_create_omits_a_remote_network_config_without_networks(remote_network_co
 
     client.create_cluster.assert_called_once_with(
         name="example",
+        bootstrapSelfManagedAddons=True,
         resourcesVpcConfig={"subnetIds": ["subnet-1", "subnet-2"]},
         roleArn="arn:role",
         aws_retry=True,
@@ -4106,6 +4112,55 @@ def test_upgrade_policy_is_sent_after_the_version_update_completes(wait):
     assert check["cluster"]["version"] == "1.31"
 
 
+def test_upgrade_policy_failure_after_the_version_update_reports_changed():
+    params = eks_params(upgrade_policy={"support_type": "STANDARD"}, version="1.31", wait=False)
+    current = dict(ACTIVE_ON_1_30, upgradePolicy={"supportType": "EXTENDED"})
+    client = Mock()
+    client.update_cluster_version.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
+    client.update_cluster_config.side_effect = plugin.ClientError(
+        {"Error": {"Code": "InvalidRequestException", "Message": "rejected"}}, "UpdateClusterConfig"
+    )
+    with (
+        patch.object(plugin, "describe_cluster", return_value=current),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_nested_request_parameters"),
+        patch.object(plugin, "wait_for_cluster"),
+        patch.object(plugin, "wait_for_update"),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.ensure_present(client, FakeModule(params))
+
+    # The version update was already applied.
+    assert raised.value.values["changed"] is True
+    client.update_cluster_version.assert_called_once_with(name="example", version="1.31", aws_retry=True)
+    client.update_cluster_config.assert_called_once_with(
+        name="example", upgradePolicy={"supportType": "STANDARD"}, aws_retry=True
+    )
+
+
+@pytest.mark.parametrize(("deletion_protection", "changed"), [(True, True), (None, False)])
+def test_tag_failure_reports_whether_the_cluster_was_already_updated(deletion_protection, changed):
+    params = eks_params(deletion_protection=deletion_protection, tags={"team": "a"}, purge_tags=False, wait=False)
+    client = Mock()
+    client.update_cluster_config.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
+    client.tag_resource.side_effect = plugin.ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "TagResource"
+    )
+    with (
+        patch.object(plugin, "describe_cluster", return_value=ACTIVE_ON_1_30),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_nested_request_parameters"),
+        patch.object(plugin, "wait_for_cluster"),
+        patch.object(plugin, "wait_for_update"),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.ensure_present(client, FakeModule(params))
+
+    assert raised.value.values["changed"] is changed
+    assert client.update_cluster_config.called is changed
+    client.tag_resource.assert_called_once_with(resourceArn="arn:example", tags={"team": "a"}, aws_retry=True)
+
+
 def test_upgrade_policy_without_a_version_change_is_sent_first():
     params = eks_params(deletion_protection=True, upgrade_policy={"support_type": "STANDARD"}, wait=False)
     current = dict(ACTIVE_ON_1_30, upgradePolicy={"supportType": "EXTENDED"})
@@ -4362,7 +4417,7 @@ def without_client_parameter(method_name, parameter_name):
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_create_sdk_support_is_checked_in_check_mode(check_mode):
     # botocore 1.35.0 CreateCluster has no zonalShiftConfig (added in 1.35.45).
-    client = eks_client()
+    client = utils.model_client("eks")
     module = FakeModule(
         eks_params(
             resources_vpc_config={"subnet_ids": ["subnet-1", "subnet-2"]},
@@ -4390,7 +4445,7 @@ def test_create_sdk_support_is_checked_in_check_mode(check_mode):
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_update_sdk_support_is_checked_in_check_mode(check_mode, status):
     # botocore 1.35.0 UpdateClusterConfig has no deletionProtection (added in 1.40.3).
-    client = eks_client()
+    client = utils.model_client("eks")
     current = dict(DESCRIBED_CLUSTER, deletionProtection=False, status=status)
     module = FakeModule(eks_params(deletion_protection=True, tags={"Env": "test"}), check_mode=check_mode)
     with (

@@ -293,10 +293,7 @@ def main():
         module,
         client,
         "AWS Glue",
-        {
-            "get_connection" if name else "get_connections": tuple(request)
-            + (() if name else ("MaxResults", "NextToken"))
-        },
+        {"get_connection" if name else "get_connections": tuple(request) + (() if name else ("NextToken",))},
     )
 
     if name:

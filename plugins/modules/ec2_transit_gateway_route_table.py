@@ -343,7 +343,7 @@ ROUTE_STATE_ORDER = {
     "deleting": 3,
 }
 SEARCH_ROUTES_PARAMETERS = ("Filters", "MaxResults", "NextToken", "TransitGatewayRouteTableId")
-DESCRIBE_ATTACHMENTS_PARAMETERS = ("Filters", "MaxResults", "NextToken")
+DESCRIBE_ATTACHMENTS_PARAMETERS = ("Filters", "NextToken")
 
 
 def route_table_id(route_table):
@@ -1303,9 +1303,9 @@ def main():
     client = module.client("ec2", retry_decorator=AWSRetry.jittered_backoff())
 
     describe_parameters = (
-        ("MaxResults", "NextToken", "TransitGatewayRouteTableIds")
+        ("NextToken", "TransitGatewayRouteTableIds")
         if module.params.get("transit_gateway_route_table_id")
-        else ("Filters", "MaxResults", "NextToken", "TransitGatewayRouteTableIds")
+        else ("Filters", "NextToken", "TransitGatewayRouteTableIds")
     )
     required_methods = {"describe_transit_gateway_route_tables": describe_parameters}
     # Route reconciliation searches routes after the table and its tags are written,

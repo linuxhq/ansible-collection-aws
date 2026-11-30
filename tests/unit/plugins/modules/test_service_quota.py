@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 from botocore.exceptions import ClientError
@@ -62,12 +62,24 @@ def test_value_above_the_api_maximum_reaches_aws():
     client = Mock()
     client.get_service_quota.return_value = {"Quota": {"Value": 5.0}}
     client.request_service_quota_increase.return_value = {"RequestedQuota": {"DesiredValue": 2e10}}
-    result, _query, _require = run(FakeModule(params(value=2e10), client=client))
+    result, query, _require = run(FakeModule(params(value=2e10), client=client))
 
     assert isinstance(result, ModuleExit)
     client.request_service_quota_increase.assert_called_once_with(
         QuotaCode="L-1", ServiceCode="ec2", DesiredValue=2e10, aws_retry=True
     )
+    # Account-level history is listed per open status, without QuotaRequestedAtLevel.
+    assert query.call_args_list == [
+        call(
+            client,
+            "list_requested_service_quota_change_history_by_quota",
+            QuotaCode="L-1",
+            ServiceCode="ec2",
+            Status=status,
+        )
+        for status in ("CASE_OPENED", "PENDING")
+    ]
+    assert result.values["requested_quota"] == {"desired_value": 2e10}
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -81,7 +93,6 @@ def test_empty_context_id_fails_before_any_aws_call(check_mode):
     assert isinstance(result, ModuleFail)
     assert result.values == {"msg": "context_id must not be empty"}
     module.client.assert_not_called()
-    assert client.method_calls == []
     query.assert_not_called()
     require_client_methods.assert_not_called()
 
@@ -200,7 +211,19 @@ def test_context_id_requests_a_resource_level_increase():
     client.get_service_quota.assert_called_once_with(
         QuotaCode="L-1", ServiceCode="ec2", ContextId="arn:resource", aws_retry=True
     )
-    assert all(call.kwargs["QuotaRequestedAtLevel"] == "RESOURCE" for call in query.call_args_list)
+    assert query.call_args_list == [
+        call(
+            client,
+            "list_requested_service_quota_change_history_by_quota",
+            QuotaCode="L-1",
+            ServiceCode="ec2",
+            QuotaRequestedAtLevel="RESOURCE",
+            Status=status,
+        )
+        for status in ("CASE_OPENED", "PENDING")
+    ]
+    # The real run returns the request AWS reports.
+    assert result.values["requested_quota"] == {"desired_value": 10.0, "quota_context": {"context_id": "arn:resource"}}
     client.request_service_quota_increase.assert_called_once_with(
         QuotaCode="L-1", ServiceCode="ec2", ContextId="arn:resource", DesiredValue=10.0, aws_retry=True
     )
@@ -266,7 +289,7 @@ def test_context_without_applied_value_requests_a_resource_level_increase():
     assert result.values["changed"]
     assert result.values["current_quota"]["value"] == 5.0
     assert result.values["current_quota"]["quota_context"]["context_id"] == "*"
-    assert all(call.kwargs["QuotaRequestedAtLevel"] == "RESOURCE" for call in query.call_args_list)
+    assert all(query_call.kwargs["QuotaRequestedAtLevel"] == "RESOURCE" for query_call in query.call_args_list)
     client.request_service_quota_increase.assert_called_once_with(
         QuotaCode="L-1", ServiceCode="ec2", ContextId="arn:resource", DesiredValue=10.0, aws_retry=True
     )

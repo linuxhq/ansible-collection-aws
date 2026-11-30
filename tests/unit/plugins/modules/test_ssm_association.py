@@ -581,6 +581,30 @@ def test_update_reuses_tags_read_before_the_update():
     )
 
 
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_tag_only_change_tags_the_association_without_updating_it(check_mode):
+    client = Mock(list_tags_for_resource=Mock(return_value={"TagList": [{"Key": "Old", "Value": "1"}]}))
+    module = FakeModule(params(tags={"Name": "example"}), check_mode=check_mode)
+    result = run_present(client, module, current_association())
+
+    assert result.values["changed"] is True
+    assert result.values["association"]["tags"] == {"Name": "example"}
+    client.update_association.assert_not_called()
+    if check_mode:
+        client.remove_tags_from_resource.assert_not_called()
+        client.add_tags_to_resource.assert_not_called()
+    else:
+        client.remove_tags_from_resource.assert_called_once_with(
+            ResourceType="Association", ResourceId="association-1", TagKeys=["Old"], aws_retry=True
+        )
+        client.add_tags_to_resource.assert_called_once_with(
+            ResourceType="Association",
+            ResourceId="association-1",
+            Tags=[{"Key": "Name", "Value": "example"}],
+            aws_retry=True,
+        )
+
+
 def test_tag_failure_without_update_reports_unchanged():
     client = Mock(list_tags_for_resource=Mock(return_value={"TagList": []}))
     client.add_tags_to_resource.side_effect = ClientError(

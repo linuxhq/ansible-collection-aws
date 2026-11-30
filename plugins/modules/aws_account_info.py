@@ -85,7 +85,7 @@ def main():
     )
     params = account_parameters(module)
     client = module.client("account", retry_decorator=AWSRetry.jittered_backoff())
-    require_client_methods(module, client, "Account", {"get_account_information": ("AccountId",)})
+    require_client_methods(module, client, "Account", {"get_account_information": tuple(params)})
     module.exit_json(changed=False, account=get_account(module, client, params))
 
 

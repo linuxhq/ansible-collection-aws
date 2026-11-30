@@ -44,7 +44,7 @@ def test_empty_name_requires_list_clusters():
         module,
         client,
         "EKS",
-        {"list_clusters": ("maxResults", "nextToken")},
+        {"list_clusters": ("nextToken",)},
     )
 
 
@@ -63,7 +63,7 @@ def test_include_is_deduplicated_forwarded_and_required():
         module,
         client,
         "EKS",
-        {"list_clusters": ("include", "maxResults", "nextToken")},
+        {"list_clusters": ("include", "nextToken")},
     )
     assert query_list.call_args.args[2] == "list_clusters"
     assert query_list.call_args.kwargs == {"include": ["all"]}
@@ -101,3 +101,22 @@ def test_listed_cluster_deleted_before_describe_is_skipped():
         plugin.main()
 
     assert [cluster["name"] for cluster in raised.value.values["clusters"]] == ["two"]
+
+
+def test_cluster_tag_keys_keep_their_case():
+    client = Mock()
+    client.describe_cluster.return_value = {
+        "cluster": {"name": "main", "roleArn": "arn:role", "tags": {"CostCenter": "A", "team_name": "b"}}
+    }
+    module = FakeModule({"include": None, "name": "main"}, client=client)
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.main()
+
+    assert raised.value.values == {
+        "changed": False,
+        "clusters": [{"name": "main", "role_arn": "arn:role", "tags": {"CostCenter": "A", "team_name": "b"}}],
+    }

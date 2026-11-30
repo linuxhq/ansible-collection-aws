@@ -217,7 +217,7 @@ def main():
         module,
         client,
         "Route53 Resolver",
-        {"list_resolver_endpoints": ("Filters", "MaxResults", "NextToken")},
+        {"list_resolver_endpoints": ("Filters", "NextToken")},
     )
 
     filters = module.params["filters"]
@@ -240,8 +240,8 @@ def main():
             client,
             "Route53 Resolver",
             {
-                "list_resolver_endpoint_ip_addresses": ("MaxResults", "NextToken", "ResolverEndpointId"),
-                "list_tags_for_resource": ("MaxResults", "NextToken", "ResourceArn"),
+                "list_resolver_endpoint_ip_addresses": ("NextToken", "ResolverEndpointId"),
+                "list_tags_for_resource": ("NextToken", "ResourceArn"),
             },
         )
 

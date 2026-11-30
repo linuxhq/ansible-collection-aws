@@ -69,7 +69,7 @@ notification_hub:
   contains:
     creation_time:
       description: The date and time when the hub was created.
-      returned: when provided by AWS
+      returned: except when check mode predicts hub registration
       type: str
     last_activation_time:
       description: The date and time when the hub was last activated.
@@ -244,7 +244,7 @@ def main():
         module,
         client,
         "Notifications",
-        {"list_notification_hubs": ("maxResults", "nextToken")},
+        {"list_notification_hubs": ("nextToken",)},
     )
 
     if state == "present":

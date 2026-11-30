@@ -1,0 +1,98 @@
+---
+minor_changes:
+  - account_name - check ``GetAccountInformation`` and ``PutAccountName`` support for ``AccountId`` only with
+    O(account_id), which is the only time the module sends it.
+  - acm_certificate_request - check ``ListCertificates`` support without requiring ``MaxItems``, which the module never
+    sends.
+  - aws_account_info - check ``GetAccountInformation`` support for ``AccountId`` only with O(account_id), which is the
+    only time the module sends it.
+  - ec2_flow_log - check ``DescribeFlowLogs`` support without requiring ``MaxResults``, which the module never sends.
+  - ec2_flow_log_info - check ``DescribeFlowLogs`` support without requiring ``MaxResults``, which the module never
+    sends.
+  - ec2_instance_type_info - check ``DescribeInstanceTypes`` support without requiring ``MaxResults``, which the module
+    never sends.
+  - ec2_transit_gateway_route_table - check ``DescribeTransitGatewayRouteTables`` and
+    ``DescribeTransitGatewayAttachments`` support without requiring ``MaxResults``, which the module never sends to
+    them.
+  - ec2_transit_gateway_route_table_info - check ``DescribeTransitGatewayRouteTables`` support without requiring
+    ``MaxResults``, which the module never sends to it.
+  - ec2_vpc_prefix_list - check ``DescribeManagedPrefixLists`` and ``GetManagedPrefixListEntries`` support without
+    requiring ``MaxResults``, which the module never sends.
+  - ec2_vpc_prefix_list_info - check ``DescribeManagedPrefixLists`` and ``GetManagedPrefixListEntries`` support without
+    requiring ``MaxResults``, which the module never sends.
+  - ecs_ecr_info - check ``DescribeRepositories`` support without requiring ``maxResults``, which the module never
+    sends.
+  - eks_cluster - check ``ListUpdates``, ``ListNodegroups``, and ``ListFargateProfiles`` support without requiring
+    ``maxResults``, which the module never sends.
+  - eks_cluster_info - check ``ListClusters`` support without requiring ``maxResults``, which the module never sends.
+  - global_accelerator - check ``ListAccelerators``, ``ListListeners``, and ``ListEndpointGroups`` support without
+    requiring ``MaxResults``, which the module never sends.
+  - global_accelerator_info - check ``ListAccelerators``, ``ListListeners``, and ``ListEndpointGroups`` support without
+    requiring ``MaxResults``, which the module never sends.
+  - glue_connection_info - check ``GetConnections`` support without requiring ``MaxResults``, which the module never
+    sends.
+  - iam_account_alias - check ``ListAccountAliases`` support without requiring ``MaxItems``, which the module never
+    sends.
+  - iam_account_alias_info - check ``ListAccountAliases`` support without requiring ``MaxItems``, which the module
+    never sends.
+  - iam_policy_info - check the IAM entity and inline policy listing support without requiring ``MaxItems``, which the
+    module never sends.
+  - notifications_contacts - check ``ListEmailContacts`` support without requiring ``maxResults``, which the module
+    never sends.
+  - notifications_contacts_info - check ``ListEmailContacts`` support without requiring ``maxResults``, which the
+    module never sends.
+  - notifications_hub - check ``ListNotificationHubs`` support without requiring ``maxResults``, which the module never
+    sends.
+  - notifications_hub_info - check ``ListNotificationHubs`` support without requiring ``maxResults``, which the module
+    never sends.
+  - pinpoint_sms_voice_phone_number - check ``DescribePhoneNumbers`` support without requiring ``MaxResults``, which
+    the module never sends.
+  - pinpoint_sms_voice_phone_number_info - check ``DescribePhoneNumbers`` support for ``MaxResults`` only with
+    O(max_results), which is the only time the module sends it.
+  - pinpoint_sms_voice_phone_pool - check ``DescribePools`` and ``ListPoolOriginationIdentities`` support without
+    requiring ``MaxResults``, which the module never sends.
+  - pinpoint_sms_voice_phone_pool_associate - check ``ListPoolOriginationIdentities`` support without requiring
+    ``MaxResults``, which the module never sends.
+  - pinpoint_sms_voice_phone_pool_info - check ``DescribePools`` support for ``MaxResults`` only with O(max_results),
+    and ``ListPoolOriginationIdentities`` support without requiring ``MaxResults``, which the module never sends to it.
+  - pinpoint_sms_voice_sender_id - check ``DescribeSenderIds`` support without requiring ``MaxResults``, which the
+    module never sends.
+  - pinpoint_sms_voice_sender_id_info - check ``DescribeSenderIds`` support for ``MaxResults`` only with
+    O(max_results), which is the only time the module sends it.
+  - rds_subnet_group_info - check ``DescribeDBSubnetGroups`` support without requiring ``MaxRecords``, which the module
+    never sends.
+  - route53_delegation_set - check ``ListReusableDelegationSets`` support without requiring ``MaxItems``, which the
+    module never sends.
+  - route53_delegation_set_info - check ``ListReusableDelegationSets`` support without requiring ``MaxItems``, which
+    the module never sends.
+  - route53_resolver - check the listing support without requiring ``MaxResults``, which the module never sends, and
+    check ``CreateResolverEndpoint`` and ``UpdateResolverEndpoint`` support for ``Protocols`` and
+    ``ResolverEndpointType`` only with O(protocols) and O(resolver_endpoint_type), which is the only time the module
+    sends them.
+  - route53_resolver_info - check the listing support without requiring ``MaxResults``, which the module never sends.
+  - route53_resolver_rule - check ``ListResolverRules`` and ``ListTagsForResource`` support without requiring
+    ``MaxResults``, which the module never sends.
+  - route53_resolver_rule_associate - check ``ListResolverRuleAssociations`` support without requiring ``MaxResults``,
+    which the module never sends.
+  - route53_resolver_rule_info - check the listing support without requiring ``MaxResults``, which the module never
+    sends.
+  - route53_zone_associate - check ``ListHostedZonesByVPC`` support without requiring ``MaxItems``, which the module
+    never sends.
+  - ses_sandbox - check ``PutAccountDetails`` support only for the details the module sends, so
+    ``AdditionalContactEmailAddresses`` and ``UseCaseDescription`` are no longer required when they are not sent.
+trivial:
+  - ec2_pricing_info - read ``FormatVersion`` from the response directly; ``GetProducts`` always returns it.
+  - ec2_vpc_vpn - drop checks for tunnels or tunnel outside IP addresses missing from the EC2 response; EC2 returns
+    both tunnels with their outside IP addresses from creation on.
+  - eks_cluster - read the access configuration once for the remote network and Auto Mode checks.
+  - notifications_contacts, notifications_hub - document when ``creation_time`` and ``update_time`` are not returned.
+  - pinpoint_sms_voice_phone_number, pinpoint_sms_voice_phone_pool - read fields the SMS Voice V2 model always
+    returns, or that the module itself sets, directly, and read argument spec options directly.
+  - ssm_document - compare the current document only when it exists, and drop the unreachable handling of a missing
+    one.
+  - sdk module_utils - document that SDK checks cover only the parameters a run sends.
+  - wafv2 module_utils - read ``ListTagsForResource`` tags directly; WAFv2 returns an empty list for an untagged
+    resource.
+  - wait module_utils - read O(wait) directly; every caller defines it.
+  - Pin the SDK checks that changed, make unit tests that could not fail compare against independent expectations, merge
+    duplicate tests, and add tests for untested paths.

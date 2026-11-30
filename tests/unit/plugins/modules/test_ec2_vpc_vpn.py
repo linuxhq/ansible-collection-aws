@@ -21,6 +21,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_documents_shape,
     documented_returns,
+    model_client,
 )
 
 
@@ -80,9 +81,7 @@ def module_spec():
 @pytest.mark.parametrize("vpn_state", ["deleting", "deleted", "missing", "not_found"])
 def test_route_waiter_fails_immediately_when_vpn_is_gone(params, target, vpn_state):
     params.update(wait_delay=1, wait_timeout=600)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     response = {"VpnConnections": [] if vpn_state == "missing" else [{"State": vpn_state, "Routes": []}]}
     describe = Mock(return_value=response)
     if vpn_state == "not_found":
@@ -104,9 +103,7 @@ def test_route_waiter_fails_immediately_when_vpn_is_gone(params, target, vpn_sta
 
 def test_available_route_waiter_times_out_on_persistent_deleted_target(params):
     params.update(wait_delay=1, wait_timeout=1)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     describe = Mock(
         return_value={
             "VpnConnections": [
@@ -128,9 +125,7 @@ def test_available_route_waiter_times_out_on_persistent_deleted_target(params):
 @pytest.mark.parametrize("with_pending", [True, False])
 def test_route_recreation_waits_through_stale_deleted_entry(params, with_pending):
     params.update(wait_delay=1, wait_timeout=2)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     deleted = {"DestinationCidrBlock": "10.0.0.0/8", "State": "deleted"}
     pending = dict(deleted, State="pending")
     available = dict(deleted, State="available")
@@ -169,28 +164,15 @@ def test_unmatched_selector_reports_lookup_failure(params, selector, value, chec
     client.create_vpn_connection.assert_not_called()
 
 
-@pytest.mark.parametrize("state", ["present", "absent"])
-@pytest.mark.parametrize("check_mode", [True, False])
-def test_missing_connection_id_is_not_found(params, state, check_mode):
-    params.update(name=None, state=state, vpn_connection_id="vpn-missing")
+def test_missing_connection_id_is_not_found(params):
+    # ensure_present and ensure_absent with no match are covered by the unmatched selector and absent tests.
+    params.update(name=None, vpn_connection_id="vpn-missing")
     client = Mock()
     client.describe_vpn_connections.side_effect = ClientError(
         {"Error": {"Code": "InvalidVpnConnectionID.NotFound", "Message": "EXAMPLE"}}, "DescribeVpnConnections"
     )
-    module = FakeModule(params, check_mode=check_mode)
-    connections = plugin.find_connections(client, module)
-    assert connections == []
-    if state == "present":
-        with pytest.raises(ModuleFail, match="No VPN connection matched vpn_connection_id"):
-            plugin.ensure_present(client, module, None)
-    else:
-        with pytest.raises(ModuleExit) as result:
-            plugin.ensure_absent(client, module, connections)
-
-        assert result.value.values == {"changed": False, "vpn_connection": {}}
-
-    client.create_vpn_connection.assert_not_called()
-    client.delete_vpn_connection.assert_not_called()
+    assert plugin.find_connections(client, FakeModule(params)) == []
+    client.describe_vpn_connections.assert_called_once_with(VpnConnectionIds=["vpn-missing"], aws_retry=True)
 
 
 @pytest.mark.parametrize("current", [None, [], [{}, {}], [{"OutsideIpAddress": "203.0.113.1"}, {}]])
@@ -773,14 +755,10 @@ def test_create_rejects_a_blank_tunnel_selector_before_any_aws_call(params, chec
     params.update(
         customer_gateway_id="cgw-123", vpn_gateway_id="vgw-123", tunnel_options=[{"outside_ip_address": blank}]
     )
-    module = FakeModule(params, check_mode=check_mode)
-    client = Mock()
     with pytest.raises(ModuleFail) as raised:
-        plugin.validate_inputs(module)
-        plugin.ensure_present(client, module, None)
+        plugin.validate_inputs(FakeModule(params, check_mode=check_mode))
 
     assert raised.value.values == {"msg": "tunnel_options[].outside_ip_address must not be empty"}
-    assert client.mock_calls == []
 
 
 @pytest.mark.parametrize("actual", ["EXAMPLE_REPLACEMENT", "EXAMPLE_DIFFERENT", "EXAMPLE_é"])
@@ -1085,9 +1063,7 @@ def test_pending_connection_becomes_available_before_delete(params, connection):
 )
 def test_deleted_waiter_treats_a_vanished_connection_as_deleted(params, outcome, succeeds):
     params.update(wait_delay=1, wait_timeout=600)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     describe = Mock(return_value={"VpnConnections": [{"VpnConnectionId": "vpn-123", "State": outcome}]})
     if outcome == "not_found":
         describe.side_effect = ClientError(
@@ -1159,9 +1135,7 @@ def test_virtual_private_gateway_delete_does_not_wait_for_an_attachment(params, 
 )
 def test_attachment_waiter_waits_until_no_attachment_is_left(params, responses, sleeps):
     params.update(wait_delay=1, wait_timeout=600)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     describe = Mock(side_effect=[{"TransitGatewayAttachments": attachments} for attachments in responses])
     with (
         patch.object(client, "describe_transit_gateway_attachments", describe),
@@ -1558,9 +1532,7 @@ def test_route_deletion_timeout_prevents_recreation(params, connection):
 @pytest.mark.parametrize("final_state", ["deleted", "missing", "deleting"])
 def test_route_waiter_matches_only_the_requested_route(params, final_state):
     params.update(wait_timeout=1, wait_delay=1)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     pending = {"DestinationCidrBlock": "10.0.0.0/8", "State": "deleting"}
     unrelated = {"DestinationCidrBlock": "192.168.0.0/16", "State": "available"}
     final_routes = [unrelated] + ([] if final_state == "missing" else [dict(pending, State=final_state)])
@@ -1649,12 +1621,14 @@ def test_real_ansible_argument_validation(module_spec, arguments, message):
             plugin.validate_inputs(FakeModule(result.validated_parameters))
 
 
-@pytest.mark.parametrize("address", [None, "not-an-ip"])
+@pytest.mark.parametrize("address", ["203.0.113.9", "not-an-ip"])
 def test_invalid_tunnel_outside_ip_fails_cleanly(params, connection, address):
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "phase1_encryption_algorithms": ["AES256"]}]
-    connection["Options"]["TunnelOptions"][0]["OutsideIpAddress"] = address
-    with pytest.raises(ModuleFail, match="outside IP"):
+    # Live: EC2 returns both tunnels with their outside IP addresses, so only the selection can match none.
+    params["tunnel_options"] = [{"outside_ip_address": address, "phase1_encryption_algorithms": ["AES256"]}]
+    with pytest.raises(ModuleFail) as raised:
         plugin.tunnel_deltas(FakeModule(params), connection)
+
+    assert raised.value.values == {"msg": f"No unique tunnel with outside IP {address} on vpn-123"}
 
 
 def test_creation_does_not_reapply_asymmetric_tunnels_or_reread_twice(params, connection):
@@ -1716,9 +1690,7 @@ def test_asymmetric_tunnels_converge_after_creation_order_differs(params, connec
 @pytest.mark.parametrize("final_state", ["available", "pending", "missing"])
 def test_route_availability_waiter_requires_requested_route(params, final_state):
     params.update(wait_delay=1, wait_timeout=1)
-    client = Session().create_client(
-        "ec2", region_name="us-east-1", aws_access_key_id="EXAMPLE", aws_secret_access_key="EXAMPLE"
-    )
+    client = model_client("ec2")
     route = {"DestinationCidrBlock": "10.0.0.0/8", "State": "pending"}
     unrelated = {"DestinationCidrBlock": "192.168.0.0/16", "State": "available"}
     final = [unrelated] + ([] if final_state == "missing" else [dict(route, State=final_state)])
@@ -1869,7 +1841,7 @@ def test_update_checks_each_operation_and_parameter(params, connection, sdk_chec
         "modify_vpn_connection_options": ("VpnConnectionId", "LocalIpv4NetworkCidr"),
         "modify_vpn_tunnel_options": ("TunnelOptions", "VpnConnectionId", "VpnTunnelOutsideIpAddress"),
     }
-    real_client = Session().create_client("ec2", region_name="us-east-1")
+    real_client = model_client("ec2")
     sdk.require_client_methods(FakeModule({}), real_client, "EC2", checked)
 
 
@@ -1888,7 +1860,7 @@ def test_create_checks_the_submitted_request(params, sdk_checks):
     checked = sdk_checks.call_args.args[3]
     assert set(checked) == {"create_vpn_connection"}
     assert set(checked["create_vpn_connection"]) == set(client.create_vpn_connection.call_args.kwargs) - {"aws_retry"}
-    real_client = Session().create_client("ec2", region_name="us-east-1")
+    real_client = model_client("ec2")
     sdk.require_client_methods(FakeModule({}), real_client, "EC2", checked)
 
 
@@ -2305,7 +2277,7 @@ def test_key_storage_change_joins_the_tunnels_other_changes(params, connection, 
         "VpnTunnelOutsideIpAddress",
         "PreSharedKeyStorage",
     )
-    sdk.require_client_methods(FakeModule({}), Session().create_client("ec2", region_name="us-east-1"), "EC2", checked)
+    sdk.require_client_methods(FakeModule({}), model_client("ec2"), "EC2", checked)
 
 
 @pytest.mark.parametrize("check_mode", [True, False])
@@ -3008,7 +2980,7 @@ def test_skip_tunnel_replacement_is_sent_only_with_a_lifecycle_change(params, de
 
     (checked,) = [call.args[3] for call in sdk_checks.call_args_list if "modify_vpn_tunnel_options" in call.args[3]]
     assert checked["modify_vpn_tunnel_options"][-1] == "SkipTunnelReplacement"
-    sdk.require_client_methods(FakeModule({}), Session().create_client("ec2", region_name="us-east-1"), "EC2", checked)
+    sdk.require_client_methods(FakeModule({}), model_client("ec2"), "EC2", checked)
 
 
 @pytest.mark.parametrize("storage", [True, False])
@@ -3396,3 +3368,56 @@ def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated(pa
     client.reset_mock()
     assert ensure(client, module, found)["changed"] is False
     client.create_vpn_connection.assert_not_called()
+
+
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_create_rejects_an_outside_ip_address_selector(params, check_mode):
+    # EC2 assigns the outside IP addresses, so a new connection has no tunnel to select.
+    params.update(
+        customer_gateway_id="cgw-123",
+        vpn_gateway_id="vgw-123",
+        tunnel_options=[{"outside_ip_address": "203.0.113.1"}],
+    )
+    client = Mock()
+    with pytest.raises(ModuleFail) as raised:
+        plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), None)
+
+    assert raised.value.values == {"msg": "outside_ip_address cannot be specified during creation"}
+    assert client.mock_calls == []
+
+
+@pytest.mark.parametrize("version", [None, "ipv4"])
+@pytest.mark.parametrize("check_mode", [True, False])
+def test_create_rejects_an_ipv6_inside_cidr_without_ipv6_tunnels(params, check_mode, version):
+    params.update(
+        customer_gateway_id="cgw-123",
+        transit_gateway_id="tgw-123",
+        tunnel_inside_ip_version=version,
+        tunnel_options=[{"tunnel_inside_ipv6_cidr": "fd00::/126"}],
+    )
+    client = Mock()
+    with pytest.raises(ModuleFail) as raised:
+        plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), None)
+
+    assert raised.value.values == {
+        "changed": False,
+        "msg": "tunnel_inside_ipv6_cidr requires tunnel_inside_ip_version=ipv6",
+    }
+    client.create_vpn_connection.assert_not_called()
+
+
+def test_absent_reports_unchanged_when_the_connection_disappears_before_delete(params, connection):
+    params["state"] = "absent"
+    client = Mock()
+    client.delete_vpn_connection.side_effect = ClientError(
+        {"Error": {"Code": "InvalidVpnConnectionID.NotFound", "Message": "gone"}}, "DeleteVpnConnection"
+    )
+    with (
+        patch.object(plugin, "wait_for_connection_deleted") as waiter,
+        pytest.raises(ModuleExit) as result,
+    ):
+        plugin.ensure_absent(client, FakeModule(params), [connection])
+
+    assert result.value.values == {"changed": False, "vpn_connection": {}}
+    client.delete_vpn_connection.assert_called_once_with(VpnConnectionId="vpn-123", aws_retry=True)
+    waiter.assert_not_called()

@@ -35,7 +35,7 @@ def test_name_is_forwarded_to_rds():
         plugin.main()
 
     assert [call.args[3] for call in require.call_args_list] == [
-        {"describe_db_subnet_groups": ("DBSubnetGroupName", "Marker", "MaxRecords")},
+        {"describe_db_subnet_groups": ("DBSubnetGroupName", "Marker")},
         {"list_tags_for_resource": ("ResourceName",)},
     ]
     assert query.call_args.args[1] == "describe_db_subnet_groups"

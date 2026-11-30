@@ -230,7 +230,7 @@ def main():
         client,
         "Pinpoint SMS Voice V2",
         {
-            "describe_pools": tuple(dict.fromkeys((*request, "MaxResults", "NextToken"))),
+            "describe_pools": tuple(request) + ("NextToken",),
         },
     )
 
@@ -254,11 +254,7 @@ def main():
             client,
             "Pinpoint SMS Voice V2",
             {
-                "list_pool_origination_identities": (
-                    "PoolId",
-                    "MaxResults",
-                    "NextToken",
-                ),
+                "list_pool_origination_identities": ("PoolId", "NextToken"),
                 "list_tags_for_resource": ("ResourceArn",),
             },
         )

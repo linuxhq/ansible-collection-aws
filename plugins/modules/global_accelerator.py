@@ -863,7 +863,7 @@ def get_listeners(client, module, accelerator_arn, changed=False):
         module,
         client,
         "Global Accelerator",
-        {"list_listeners": ("AcceleratorArn", "MaxResults", "NextToken")},
+        {"list_listeners": ("AcceleratorArn", "NextToken")},
         changed=changed,
     )
     listeners = query_list(
@@ -1097,7 +1097,7 @@ def get_endpoint_groups(client, module, listener_arn, changed=False):
         module,
         client,
         "Global Accelerator",
-        {"list_endpoint_groups": ("ListenerArn", "MaxResults", "NextToken")},
+        {"list_endpoint_groups": ("ListenerArn", "NextToken")},
         changed=changed,
     )
     endpoint_groups = query_list(

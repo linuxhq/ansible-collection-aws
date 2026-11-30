@@ -526,7 +526,6 @@ def main():
             "list_certificates": (
                 "CertificateStatuses",
                 "Includes",
-                "MaxItems",
                 "NextToken",
             )
         },

@@ -62,7 +62,7 @@ def test_list_requires_pagination_parameters():
         module,
         client,
         "NotificationsContacts",
-        {"list_email_contacts": ("maxResults", "nextToken")},
+        {"list_email_contacts": ("nextToken",)},
     )
 
 

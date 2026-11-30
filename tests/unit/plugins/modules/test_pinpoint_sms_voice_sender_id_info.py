@@ -59,7 +59,7 @@ def test_listing_without_owner_sends_no_owner():
 
     assert query_list.call_args.kwargs == {}
     assert require.call_args_list == [
-        call(module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("MaxResults", "NextToken")})
+        call(module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("NextToken",)})
     ]
     assert raised.value.values == {"changed": False, "sender_ids": []}
 
@@ -119,9 +119,7 @@ def test_sender_ids_are_described_one_at_a_time_and_missing_ones_omitted():
     ]
     query_list.assert_not_called()
     assert require.call_args_list == [
-        call(
-            module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("SenderIds", "MaxResults", "NextToken")}
-        ),
+        call(module, client, "Pinpoint SMS Voice V2", {"describe_sender_ids": ("SenderIds", "NextToken")}),
         call(module, client, "Pinpoint SMS Voice V2", {"list_tags_for_resource": ("ResourceArn",)}),
     ]
     assert raised.value.values == {

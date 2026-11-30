@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 
@@ -33,17 +33,39 @@ def test_absent_tolerates_set_disappearing_during_delete():
     client.delete_reusable_delegation_set.assert_called_once()
 
 
-def test_absent_reports_changed_after_a_delete():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_absent_reports_changed_and_deletes_only_in_a_real_run(check_mode):
     client = Mock()
-    module = FakeModule({"name": "main"})
+    module = FakeModule({"name": "main"}, check_mode=check_mode)
     with (
         patch.object(plugin, "get_reusable_delegation_set", return_value={"Id": "delegation-set-1"}),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"] is True
-    client.delete_reusable_delegation_set.assert_called_once_with(Id="delegation-set-1", aws_retry=True)
+    assert raised.value.values == {"changed": True, "name": "main", "state": "absent"}
+    expected = [] if check_mode else [call.delete_reusable_delegation_set(Id="delegation-set-1", aws_retry=True)]
+    assert client.mock_calls == expected
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_present_returns_an_existing_set_unchanged(check_mode):
+    client = Mock()
+    delegation_set = {"CallerReference": "main", "Id": "/delegationset/N1", "NameServers": ["ns-1.example"]}
+    with (
+        patch.object(plugin, "get_reusable_delegation_set", return_value=delegation_set),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_present(client, FakeModule({"name": "main"}, check_mode=check_mode))
+
+    assert raised.value.values == {
+        "changed": False,
+        "delegation_set": {"caller_reference": "main", "id": "/delegationset/N1", "name_servers": ["ns-1.example"]},
+        "delegation_set_id": "/delegationset/N1",
+        "name": "main",
+        "state": "present",
+    }
+    assert client.mock_calls == []
 
 
 def test_absent_reports_unchanged_when_the_set_is_missing():
@@ -143,7 +165,7 @@ def test_listing_requires_pagination_parameters():
         client,
         "Route53",
         {
-            "list_reusable_delegation_sets": ("Marker", "MaxItems"),
+            "list_reusable_delegation_sets": ("Marker",),
             "delete_reusable_delegation_set": ("Id",),
         },
     )

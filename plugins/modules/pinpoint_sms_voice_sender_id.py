@@ -448,7 +448,7 @@ def main():
         require_valid_tags(module, module.params["tags"], 200, restricted_characters=True)
 
     client = module.client("pinpoint-sms-voice-v2", retry_decorator=AWSRetry.jittered_backoff())
-    require_client_methods(module, client, SERVICE, {"describe_sender_ids": ("MaxResults", "NextToken", "SenderIds")})
+    require_client_methods(module, client, SERVICE, {"describe_sender_ids": ("NextToken", "SenderIds")})
     current = get_sender_id(client, module)
 
     if module.params["state"] == "present":

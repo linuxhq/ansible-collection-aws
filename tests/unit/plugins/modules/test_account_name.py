@@ -1,4 +1,4 @@
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -23,12 +23,16 @@ def test_manager(check_mode, account_id, current):
     assert result.value.values == {"changed": current != "Production", "account": {"account_name": "Production"}}
     params = {"AccountId": account_id} if account_id is not None else {}
     client.get_account_information.assert_any_call(**params, aws_retry=True)
+    # AccountId is gated only when it is sent.
+    sent = ("AccountId",) if account_id is not None else ()
+    gates = [call(module, client, "Account", {"get_account_information": sent})]
     if current != "Production" and not check_mode:
         client.put_account_name.assert_called_once_with(AccountName="Production", **params, aws_retry=True)
-        assert gate.call_count == 2
+        gates.append(call(module, client, "Account", {"put_account_name": ("AccountName", *sent)}))
     else:
         client.put_account_name.assert_not_called()
-        assert gate.call_count == 1
+
+    assert gate.call_args_list == gates
 
     assert client.get_account_information.call_count == 1
 

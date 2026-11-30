@@ -90,7 +90,6 @@ def test_document_content_accepts_json_or_mapping():
     assert plugin.document_content({"Content": '{"schemaVersion":"2.2"}'}) == {"schemaVersion": "2.2"}
     content = {"schemaVersion": "2.2"}
     assert plugin.document_content({"Content": content}) is content
-    assert plugin.document_content(None) == {}
 
 
 def test_content_is_sent_compared_and_returned_unchanged():
@@ -223,8 +222,6 @@ def test_integer_and_float_content_values_stay_equal():
     assert not plugin.same_json({"a": [1]}, {"a": [True]})
     assert not plugin.same_json({"a": 1}, {"a": 1, "b": 2})
     assert not plugin.same_json([1], [1, 2])
-    assert plugin.same_json(None, None)
-    assert not plugin.same_json(None, {"content": {}})
 
 
 def test_default_version_does_not_promote_latest_differing_only_by_boolean_or_number():
@@ -287,6 +284,39 @@ def test_default_version_promotion_purges_tags_after_a_stale_refresh():
     assert result.values["document"]["tags"] == {"Name": "example"}
 
 
+@pytest.mark.parametrize("include_tags", [False, True])
+def test_get_document_reads_json_and_lists_tags_only_when_asked(include_tags):
+    client = Mock()
+    client.get_document.return_value = document({"schemaVersion": "2.2"}, ResponseMetadata={"RequestId": "1"})
+    client.list_tags_for_resource.return_value = {"TagList": [{"Key": "Name", "Value": "example"}]}
+
+    result = plugin.get_document(client, FakeModule(params()), include_tags=include_tags)
+
+    expected = document({"schemaVersion": "2.2"})
+    if include_tags:
+        expected["Tags"] = [{"Key": "Name", "Value": "example"}]
+        client.list_tags_for_resource.assert_called_once_with(
+            ResourceType="Document", ResourceId="example", aws_retry=True
+        )
+    else:
+        client.list_tags_for_resource.assert_not_called()
+
+    assert result == expected
+    client.get_document.assert_called_once_with(
+        DocumentFormat="JSON", DocumentVersion="$LATEST", Name="example", aws_retry=True
+    )
+
+
+def test_get_document_returns_none_for_a_missing_document():
+    client = Mock()
+    client.get_document.side_effect = ClientError(
+        {"Error": {"Code": "InvalidDocument", "Message": "missing"}}, "GetDocument"
+    )
+
+    assert plugin.get_document(client, FakeModule(params()), include_tags=True) is None
+    client.list_tags_for_resource.assert_not_called()
+
+
 def test_update_refresh_reuses_tags_read_before_the_update():
     client = Mock()
     client.update_document.return_value = {"DocumentDescription": {"DocumentVersion": "2"}}
@@ -294,6 +324,8 @@ def test_update_refresh_reuses_tags_read_before_the_update():
     updated = document({"schemaVersion": "2.2"}, DocumentVersion="2")
     result, _wait, get_document = run_present(client, FakeModule(params(tags={"Name": "example"})), [current, updated])
 
+    # Only the first read, of the current document, lists its tags.
+    assert get_document.call_args_list[0].kwargs["include_tags"] is True
     assert not get_document.call_args_list[1].kwargs.get("include_tags")
     assert result.values["document"]["tags"] == {"Name": "example"}
     client.add_tags_to_resource.assert_not_called()

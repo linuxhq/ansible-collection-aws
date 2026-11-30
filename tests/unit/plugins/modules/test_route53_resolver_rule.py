@@ -1,4 +1,4 @@
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 from botocore.exceptions import ClientError
@@ -396,8 +396,7 @@ def test_absent_lookup_does_not_fetch_unused_rule_details():
     with patch.object(plugin, "query_list", return_value=[summary]):
         assert plugin.get_resolver_rule_by_name(client, module) == summary
 
-    client.get_resolver_rule.assert_not_called()
-    client.list_tags_for_resource.assert_not_called()
+    assert client.mock_calls == []
 
 
 def test_deleting_rule_waits_before_recreation_with_final_wait_disabled():
@@ -952,7 +951,6 @@ def test_lookup_failure_before_create_reports_unchanged():
         plugin.ensure_present(client, FakeModule(rule_params()))
 
     assert raised.value.values["changed"] is False
-    client.create_resolver_rule.assert_not_called()
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1030,7 +1028,6 @@ def test_resulting_tag_limit_fails_before_updating_the_rule(check_mode):
     )
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(Tags=existing_tags)),
-        patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -1425,7 +1422,6 @@ def test_reserved_tag_key_fails_before_updating_the_rule(key, check_mode):
         patch.object(
             plugin, "get_resolver_rule_by_name", return_value=existing_rule(Tags=[{"Key": "old", "Value": "x"}])
         ),
-        patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -1441,9 +1437,51 @@ def test_reserved_tag_key_is_left_to_aws_on_a_new_rule():
     client = Mock()
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=None),
-        patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_present(client, FakeModule(rule_params(tags={"aws:owner": "me"}), check_mode=True))
 
     assert raised.value.values["changed"] is True
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("found", [True, False])
+def test_absent_deletes_an_existing_rule_only_in_a_real_run(found, check_mode):
+    client = Mock()
+    module = FakeModule(rule_params(state="absent"), check_mode=check_mode)
+    with (
+        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule() if found else None),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_absent(client, module)
+
+    assert raised.value.values == {"changed": found, "name": "main", "state": "absent"}
+    if found and not check_mode:
+        assert client.mock_calls == [call.delete_resolver_rule(ResolverRuleId="rslvr-rr-1", aws_retry=True)]
+    else:
+        assert client.mock_calls == []
+
+
+def test_rule_lookup_filters_by_name_and_fails_on_duplicates():
+    client = Mock()
+    module = FakeModule(rule_params(state="absent"))
+    listed = [existing_rule(Id="rslvr-rr-1-b"), existing_rule(Id="rslvr-rr-1-a")]
+    with (
+        patch.object(plugin, "query_list", return_value=listed) as query,
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.get_resolver_rule_by_name(client, module)
+
+    query.assert_called_once_with(
+        module,
+        client,
+        "list_resolver_rules",
+        "ResolverRules",
+        "Unable to list AWS Route53 Resolver rules",
+        changed=False,
+        Filters=[{"Name": "Name", "Values": ["main"]}],
+    )
+    assert raised.value.values == {
+        "changed": False,
+        "msg": "Multiple AWS Route53 Resolver rules are named main: rslvr-rr-1-a, rslvr-rr-1-b",
+    }

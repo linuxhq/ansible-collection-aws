@@ -282,7 +282,7 @@ def get_shared_vpc_association(client, module, hosted_zone_id):
         module,
         client,
         "Route53",
-        {"list_hosted_zones_by_vpc": ("MaxItems", "NextToken", "VPCId", "VPCRegion")},
+        {"list_hosted_zones_by_vpc": ("NextToken", "VPCId", "VPCRegion")},
     )
     requested_vpc = route53_vpc(module)
     # Only state=absent accepts a blank VPC ID, which no association has, and ListHostedZonesByVPC rejects it.
