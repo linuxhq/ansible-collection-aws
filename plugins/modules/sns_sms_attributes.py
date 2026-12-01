@@ -176,19 +176,23 @@ def main():
     current_attributes = get_sms_attributes(client, module)
 
     # GetSMSAttributes omits unset attributes, so they compare as empty strings.
-    current = {attribute_name: current_attributes.get(attribute_name) or "" for attribute_name in desired}
+    changes = {
+        attribute_name: value
+        for attribute_name, value in desired.items()
+        if (current_attributes.get(attribute_name) or "") != value
+    }
 
-    changed = current != desired
+    changed = bool(changes)
 
     if changed and module.check_mode:
-        current_attributes = dict(current_attributes, **desired)
+        current_attributes = dict(current_attributes, **changes)
         # SetSMSAttributes removes an attribute set to an empty string, so GetSMSAttributes omits it.
-        for attribute_name, value in desired.items():
+        for attribute_name, value in changes.items():
             if not value:
                 current_attributes.pop(attribute_name)
     elif changed:
         try:
-            client.set_sms_attributes(attributes=desired, aws_retry=True)
+            client.set_sms_attributes(attributes=changes, aws_retry=True)
         except (BotoCoreError, ClientError) as e:
             module.fail_json_aws(
                 e,

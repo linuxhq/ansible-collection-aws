@@ -287,7 +287,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 from ansible_collections.linuxhq.aws.plugins.module_utils.ssm import (
     SSM_DOCUMENT_RESOURCE_TYPE,
     describe_ssm_document,
-    list_ssm_tags,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
@@ -426,9 +425,9 @@ def ensure_absent(client, module):
     )
 
 
-def current_document(client, module, include_tags, document_version=None, deadline=None):
+def current_document(client, module, document_version=None, deadline=None):
     """Read the document version, settling transitional and deleting states outside check mode."""
-    current = get_document(client, module, include_tags=include_tags, document_version=document_version)
+    current = get_document(client, module, document_version=document_version)
     status = (current or {}).get("Status")
 
     if status == "Deleting":
@@ -436,14 +435,14 @@ def current_document(client, module, include_tags, document_version=None, deadli
             return None
 
         wait_for_document(client, module, "deleted", deadline=deadline)
-        return get_document(client, module, include_tags=include_tags, document_version=document_version)
+        return get_document(client, module, document_version=document_version)
 
     if status in TRANSITIONAL_STATUSES and not module.check_mode:
         # A version that ends Failed is re-read so ensure_present can replace it or report the failure.
         wait_for_document(
             client, module, "active", current.get("DocumentVersion"), fail_on_failed=False, deadline=deadline
         )
-        return get_document(client, module, include_tags=include_tags, document_version=document_version)
+        return get_document(client, module, document_version=document_version)
 
     return current
 
@@ -451,7 +450,8 @@ def current_document(client, module, include_tags, document_version=None, deadli
 def require_json_readable(client, module, deadline=None):
     """Fail before any change when the document is stored as TEXT, which GetDocument cannot serve as JSON.
 
-    Returns False when a TEXT document that is being deleted will be gone, so it must not be read as JSON.
+    Returns whether the document can be read as JSON, False when a TEXT document that is being deleted will be gone,
+    and its DescribeDocument description, which also holds its tags and default version.
     """
     name = module.params["name"]
     existing = describe_ssm_document(module, client, name, DocumentVersion=module.params["document_version"])
@@ -460,7 +460,7 @@ def require_json_readable(client, module, deadline=None):
             if not module.check_mode:
                 wait_for_document(client, module, "deleted", deadline=deadline)
 
-            return False
+            return False, None
 
         module.fail_json(
             changed=False,
@@ -470,7 +470,7 @@ def require_json_readable(client, module, deadline=None):
             ),
         )
 
-    return True
+    return True, existing
 
 
 def ensure_present(client, module):
@@ -479,13 +479,26 @@ def ensure_present(client, module):
     name = module.params["name"]
     tags = module.params["tags"]
     purge_tags = module.params["purge_tags"]
-    readable = require_json_readable(client, module, deadline=deadline)
-    current = current_document(client, module, include_tags=tags is not None, deadline=deadline) if readable else None
+    document_version = module.params["document_version"]
+    readable, description = require_json_readable(client, module, deadline=deadline)
+    current = current_document(client, module, deadline=deadline) if readable else None
+    if current is not None and (
+        description is None
+        or description.get("Status") in TRANSITIONAL_STATUSES + ("Deleting",)
+        or description.get("DocumentVersion") != current.get("DocumentVersion")
+    ):
+        # The description belongs to no document, a deleted one, a version that has since settled, or a version that
+        # another writer replaced, so describe the document that was read for its current tags and default version.
+        description = describe_ssm_document(module, client, name, DocumentVersion=document_version)
+
+    if current is not None and tags is not None:
+        # Tags belong to the document rather than a version, and DescribeDocument returns them.
+        current["Tags"] = (description or {}).get("Tags", [])
+
     desired_comparable = {
         "content": module.params["content"],
         "document_type": module.params["document_type"],
     }
-    document_version = module.params["document_version"]
     if current is None and document_version not in UPDATABLE_DOCUMENT_VERSIONS + ("1",):
         # A created document has only version 1, so a later numbered version can never exist.
         module.fail_json(changed=False, msg=f"AWS Systems Manager document {name} has no version {document_version}")
@@ -519,7 +532,7 @@ def ensure_present(client, module):
 
     default_version_to_promote = None
     if resource_changed and current is not None and document_version == "$DEFAULT":
-        latest = current_document(client, module, include_tags=False, document_version="$LATEST", deadline=deadline)
+        latest = current_document(client, module, document_version="$LATEST", deadline=deadline)
         if latest is None:
             # The document was deleted after its default version was read; UpdateDocument would fail.
             module.fail_json(
@@ -539,13 +552,17 @@ def ensure_present(client, module):
 
             resource_changed = False
 
-    if current is not None and not resource_changed and document_version == "$LATEST":
-        default = get_document(client, module, document_version="$DEFAULT")
-        if (default or {}).get("DocumentVersion") != current.get("DocumentVersion"):
-            default_version_to_promote = current["DocumentVersion"]
+    # DescribeDocument returns the document's default version whatever version it describes.
+    if (
+        current is not None
+        and not resource_changed
+        and document_version == "$LATEST"
+        and (description or {}).get("DefaultVersion") != current.get("DocumentVersion")
+    ):
+        default_version_to_promote = current["DocumentVersion"]
 
-            latest = current
-            changed = True
+        latest = current
+        changed = True
 
     tags_to_set, tag_keys_to_unset = ({}, [])
     if tags is not None:
@@ -706,7 +723,7 @@ def ensure_present(client, module):
     )
 
 
-def get_document(client, module, include_tags=False, document_version=None, changed=False):
+def get_document(client, module, document_version=None, changed=False):
     """Get a document; changed reports whether it was already modified, for failure results."""
     name = module.params["name"]
     document_version = document_version or module.params["document_version"]
@@ -726,17 +743,6 @@ def get_document(client, module, include_tags=False, document_version=None, chan
         module.fail_json_aws(e, changed=changed, msg=f"Unable to get AWS Systems Manager document {name}")
 
     document.pop("ResponseMetadata", None)
-
-    if include_tags:
-        document["Tags"] = list_ssm_tags(
-            module,
-            client,
-            SSM_DOCUMENT_RESOURCE_TYPE,
-            name,
-            "AWS Systems Manager document",
-            changed=changed,
-        )
-
     return document
 
 

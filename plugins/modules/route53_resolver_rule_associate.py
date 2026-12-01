@@ -464,8 +464,8 @@ def wait_for_resolver_rule_association_status(
     return association
 
 
-def get_resolver_rule_association_by_rule_and_vpc(client, module, changed=False):
-    """Find the association; changed reports whether it was already modified, for failure results."""
+def get_resolver_rule_association_by_rule_and_vpc(client, module):
+    """Find the association."""
     resolver_rule_id = module.params["resolver_rule_id"]
     vpc_id = module.params["vpc_id"]
 
@@ -475,7 +475,6 @@ def get_resolver_rule_association_by_rule_and_vpc(client, module, changed=False)
         "list_resolver_rule_associations",
         "ResolverRuleAssociations",
         f"Unable to list AWS Route53 Resolver rule associations for {resolver_rule_id}/{vpc_id}",
-        changed=changed,
         Filters=ansible_dict_to_boto3_filter_list(
             {
                 "ResolverRuleId": resolver_rule_id,
@@ -487,7 +486,6 @@ def get_resolver_rule_association_by_rule_and_vpc(client, module, changed=False)
     if len(associations) > 1:
         association_ids = sorted(association["Id"] for association in associations)
         module.fail_json(
-            changed=changed,
             msg=(
                 "Multiple AWS Route53 Resolver rule associations exist for "
                 f"{resolver_rule_id}/{vpc_id}: {', '.join(association_ids)}"

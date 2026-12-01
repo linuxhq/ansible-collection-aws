@@ -61,7 +61,7 @@ def test_equivalent_ipv6_target_is_idempotent(check_mode):
 def test_absent_waits_for_deleting_rule_without_deleting_again():
     client = Mock()
     module = FakeModule({"name": "rule", "wait": True, "wait_timeout": 300})
-    rule = {"Id": "rslvr-rr-1", "Status": "DELETING"}
+    rule = {"Id": "rslvr-rr-1", "RuleType": "FORWARD", "Status": "DELETING"}
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=rule),
         patch.object(plugin, "delete_resolver_rule") as delete,
@@ -92,7 +92,7 @@ def test_absent_reports_unchanged_when_rule_is_already_gone():
     )
     module = FakeModule({"name": "rule", "wait": True, "wait_timeout": 300})
     with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value={"Id": "rslvr-rr-1"}),
+        patch.object(plugin, "get_resolver_rule_by_name", return_value={"Id": "rslvr-rr-1", "RuleType": "FORWARD"}),
         patch.object(plugin, "wait_for_resolver_rule_status") as wait,
     ):
         assert plugin.delete_resolver_rule(client, module, {"Id": "rslvr-rr-1"}) is False
@@ -1478,10 +1478,8 @@ def test_rule_lookup_filters_by_name_and_fails_on_duplicates():
         "list_resolver_rules",
         "ResolverRules",
         "Unable to list AWS Route53 Resolver rules",
-        changed=False,
         Filters=[{"Name": "Name", "Values": ["main"]}],
     )
     assert raised.value.values == {
-        "changed": False,
         "msg": "Multiple AWS Route53 Resolver rules are named main: rslvr-rr-1-a, rslvr-rr-1-b",
     }

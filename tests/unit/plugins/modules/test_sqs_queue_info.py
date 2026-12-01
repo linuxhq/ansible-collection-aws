@@ -226,9 +226,11 @@ def test_empty_name_lists_every_queue():
     client = Mock()
     module = FakeModule(params(name=""), client=client)
     with patch.object(plugin, "query_list", return_value=[]) as query_list:
-        result, _require = run(module)
+        result, require_client_methods = run(module)
 
     assert result.values["queues"] == []
     assert query_list.call_args.args[2] == "list_queues"
     assert query_list.call_args.kwargs == {"MaxResults": 1000}
+    # query_list sends NextToken on later pages.
+    assert require_client_methods.call_args.args[3]["list_queues"] == ("MaxResults", "NextToken")
     client.get_queue_url.assert_not_called()

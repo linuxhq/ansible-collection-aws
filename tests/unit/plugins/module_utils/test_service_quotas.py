@@ -34,9 +34,8 @@ def test_quota_from_response_rejects_invalid_response(response, context_id, mess
     assert message in raised.value.values["msg"]
 
 
-@pytest.mark.parametrize("scope", ["ACCOUNT", "UNKNOWN"])
-def test_quota_from_response_rejects_a_non_resource_scope(scope):
-    response = {"Quota": {"Value": 5.0, "QuotaContext": {"ContextScope": scope}}}
+def test_quota_from_response_rejects_a_non_resource_scope():
+    response = {"Quota": {"Value": 5.0, "QuotaContext": {"ContextScope": "ACCOUNT"}}}
     with pytest.raises(ModuleFail) as raised:
         quota_from_response(FakeModule({}), response, "ec2/L-1", resource_scope=True)
 

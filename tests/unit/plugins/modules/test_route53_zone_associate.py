@@ -165,9 +165,13 @@ def test_absent_with_a_blank_vpc_id_on_another_accounts_zone_reports_no_change(c
 
 
 def test_every_modeled_vpc_region_is_accepted():
+    validator = ArgumentSpecValidator(assert_module_contract(plugin)["argument_spec"])
     regions = Session().get_service_model("route53").shape_for("VPCRegion").enum
     for region in regions:
-        module = FakeModule(params(vpc_region=region), client=Mock())
+        result = validator.validate(params(vpc_region=region))
+        assert not result.error_messages, (region, result.error_messages)
+
+        module = FakeModule(result.validated_parameters, client=Mock())
         with (
             patch.object(plugin, "AnsibleAWSModule", return_value=module),
             patch.object(plugin, "require_client_methods"),

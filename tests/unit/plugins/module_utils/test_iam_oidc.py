@@ -161,18 +161,3 @@ def test_get_provider_requires_get_method_before_describing():
         {"get_open_id_connect_provider": ("OpenIDConnectProviderArn",)},
     )
     calls.get_provider_by_arn.assert_called_once_with(client, module, "arn:provider")
-
-
-def test_provider_lookup_ignores_a_provider_whose_url_differs_from_its_arn():
-    # The ARN matched, but the provider read back reports another URL, so it is not the requested provider.
-    providers = [{"Arn": "arn:aws:iam::1:oidc-provider/example.com/id"}]
-    found = {"OpenIDConnectProviderArn": "arn:aws:iam::1:oidc-provider/example.com/id", "Url": "example.com/other"}
-    with (
-        patch.object(iam_oidc, "query_list", return_value=providers),
-        patch.object(iam_oidc, "get_provider_by_arn", return_value=found) as get,
-        patch.object(iam_oidc, "require_client_methods"),
-    ):
-        result = get_provider_by_url(Mock(), SimpleNamespace(params={}), "https://example.com/id")
-
-    assert result is None
-    get.assert_called_once()

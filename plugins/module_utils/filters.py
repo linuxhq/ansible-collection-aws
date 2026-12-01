@@ -10,6 +10,8 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
 MAX_FILTER_VALUES_PER_REQUEST = 200
 # Live, EC2 rejects a filter value longer than this.
 MAX_FILTER_VALUE_LENGTH = 255
+# The EC2 model documents 1000 IDs, but DeleteFlowLogs and DescribeFlowLogs return InternalError above 100.
+MAX_FLOW_LOG_IDS_PER_REQUEST = 100
 
 
 def filter_value(value):

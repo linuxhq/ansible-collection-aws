@@ -72,10 +72,10 @@ def test_hub_lookup_matches_exact_region():
     assert result == {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "ACTIVE"}}
 
 
-def test_hub_with_unknown_status_is_present():
+def test_registering_hub_is_present():
     client = Mock()
     module = FakeModule({"region": "us-east-1"})
-    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "SUSPENDED"}}
+    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "REGISTERING"}}
     with (
         patch.object(plugin, "query_list", return_value=[hub]),
         patch.object(plugin, "require_client_methods") as require,
@@ -84,15 +84,15 @@ def test_hub_with_unknown_status_is_present():
         plugin.ensure_present(client, module)
 
     assert raised.value.values["changed"] is False
-    assert raised.value.values["notification_hub"]["status_summary"]["status"] == "SUSPENDED"
+    assert raised.value.values["notification_hub"]["status_summary"]["status"] == "REGISTERING"
     client.register_notification_hub.assert_not_called()
     require.assert_not_called()
 
 
-def test_hub_with_unknown_status_is_deregistered_without_last_active_guard():
+def test_registering_hub_is_deregistered_without_last_active_guard():
     client = Mock()
     module = FakeModule({"region": "us-east-1"})
-    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "SUSPENDED"}}
+    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "REGISTERING"}}
     with (
         patch.object(plugin, "query_list", return_value=[hub]),
         patch.object(plugin, "require_client_methods"),

@@ -235,3 +235,41 @@ def test_signing_failure_reports_whether_tokens_were_generated(current, changed)
 
     assert result.values["msg"] == "Unable to update DKIM signing for AWS SES identity example.com"
     assert result.values["changed"] is changed
+
+
+GET_METHODS = {"get_email_identity": ("EmailIdentity",)}
+SIGNING_METHODS = {"put_email_identity_dkim_attributes": ("EmailIdentity", "SigningEnabled")}
+TOKEN_METHODS = {"put_email_identity_dkim_signing_attributes": ("EmailIdentity", "SigningAttributesOrigin")}
+
+
+@pytest.mark.parametrize(
+    ("attributes", "check_mode", "signing_enabled", "gated"),
+    [
+        # Runs that write nothing do not need the write methods.
+        ((EASY,), False, True, []),
+        (({"Status": "NOT_STARTED"},), True, True, []),
+        ((EASY,), True, False, []),
+        ((EASY, dict(EASY, SigningEnabled=False)), False, False, [SIGNING_METHODS]),
+        (({"Status": "NOT_STARTED"}, EASY), False, True, [dict(SIGNING_METHODS, **TOKEN_METHODS)]),
+    ],
+    ids=["unchanged", "check-mode-generate", "check-mode-disable", "disable", "generate"],
+)
+def test_write_methods_are_checked_only_when_written_and_before_the_first_write(
+    attributes, check_mode, signing_enabled, gated
+):
+    client = client_with(*attributes)
+    module = FakeModule(params(signing_enabled=signing_enabled), client=client, check_mode=check_mode)
+    writes_before_gate = []
+
+    def require(module, client, service, methods):
+        writes_before_gate.extend(name for name, _args, _kwargs in client.mock_calls if name.startswith("put_"))
+
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods", side_effect=require) as require_client_methods,
+        pytest.raises(ModuleExit),
+    ):
+        plugin.main()
+
+    assert [call.args[3] for call in require_client_methods.call_args_list] == [GET_METHODS, *gated]
+    assert writes_before_gate == []

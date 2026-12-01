@@ -160,16 +160,7 @@ def main():
     signing_enabled = module.params["signing_enabled"]
 
     client = module.client("sesv2", retry_decorator=AWSRetry.jittered_backoff())
-    require_client_methods(
-        module,
-        client,
-        "SESv2",
-        {
-            "get_email_identity": ("EmailIdentity",),
-            "put_email_identity_dkim_attributes": ("EmailIdentity", "SigningEnabled"),
-            "put_email_identity_dkim_signing_attributes": ("EmailIdentity", "SigningAttributesOrigin"),
-        },
-    )
+    require_client_methods(module, client, "SESv2", {"get_email_identity": ("EmailIdentity",)})
 
     current = get_dkim_attributes(client, module)
     # Easy DKIM tokens exist only once AWS has generated them; AWS_SES and the
@@ -185,6 +176,13 @@ def main():
             # of the keys they replace.
             current.update(SigningAttributesOrigin="AWS_SES", Status="PENDING", Tokens=[])
     elif changed:
+        # Generating tokens can leave signing to set, so both writes are checked before the first.
+        write_methods = {"put_email_identity_dkim_attributes": ("EmailIdentity", "SigningEnabled")}
+        if generate_tokens:
+            write_methods["put_email_identity_dkim_signing_attributes"] = ("EmailIdentity", "SigningAttributesOrigin")
+
+        require_client_methods(module, client, "SESv2", write_methods)
+
         if generate_tokens:
             try:
                 client.put_email_identity_dkim_signing_attributes(

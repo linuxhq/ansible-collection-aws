@@ -16,8 +16,6 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import (
     boto3_tag_list_to_ansible_dict,
 )
 
-from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import require_client_methods
-
 # EC2 documents up to 1000 resource IDs per CreateTags or DeleteTags call, but
 # returns InternalError above 100 flow log IDs.
 MAX_EC2_TAG_RESOURCES_PER_REQUEST = 100
@@ -183,12 +181,11 @@ def reconcile_ssm_tags(
 
 
 def ssm_tag_methods(tags, purge_tags):
-    """Return the SSM tag methods a tags option needs, in the form require_client_methods accepts."""
+    """Return the SSM tag write methods a tags option needs, in the form require_client_methods accepts."""
     methods = {}
     if tags is None:
         return methods
 
-    methods["list_tags_for_resource"] = ("ResourceId", "ResourceType")
     if tags:
         methods["add_tags_to_resource"] = ("ResourceId", "ResourceType", "Tags")
 
@@ -218,15 +215,11 @@ def reconcile_ec2_tags(
     tag_keys_to_unset,
     description,
     changed=False,
-    check_sdk=False,
 ):
     """Reconcile EC2 tags; changed reports whether the resources were already modified, for failure results.
 
-    check_sdk first fails if the installed botocore lacks a tag method this call needs.
+    Callers check ec2_tag_methods(tags_to_set, tag_keys_to_unset) before their first write.
     """
-    if check_sdk:
-        require_client_methods(module, client, "EC2", ec2_tag_methods(tags_to_set, tag_keys_to_unset), changed=changed)
-
     batches = list(chunks(resource_ids, MAX_EC2_TAG_RESOURCES_PER_REQUEST))
 
     if tag_keys_to_unset:

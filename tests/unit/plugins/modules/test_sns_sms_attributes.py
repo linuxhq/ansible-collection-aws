@@ -78,6 +78,28 @@ def test_matching_attributes_are_unchanged():
     client.set_sms_attributes.assert_not_called()
 
 
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_only_differing_attributes_are_sent(check_mode):
+    client = Mock()
+    client.get_sms_attributes.side_effect = [
+        {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "1"}},
+        {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "25"}},
+    ]
+    module = FakeModule(
+        params(default_sender_id="same", monthly_spend_limit="25"), client=client, check_mode=check_mode
+    )
+    result, _require = run(module)
+
+    assert result.values == {
+        "attributes": {"default_sender_id": "same", "monthly_spend_limit": "25"},
+        "changed": True,
+    }
+    if check_mode:
+        client.set_sms_attributes.assert_not_called()
+    else:
+        client.set_sms_attributes.assert_called_once_with(attributes={"MonthlySpendLimit": "25"}, aws_retry=True)
+
+
 def test_report_only_mode_does_not_require_set_method():
     client = Mock()
     client.get_sms_attributes.return_value = {"attributes": {}}

@@ -11,8 +11,9 @@ description:
   - Creates, updates, and deletes a VPN connection selected by name, ID, or filters.
   - Updates only supplied attributes, including tunnel encryption and connection CIDRs.
   - Tunnel changes are applied sequentially and can temporarily interrupt connectivity.
-  - Gateway and VPN concentrator IDs, routing mode, tunnel address family, acceleration, outside IP address type, and
-    transport attachment cannot be changed on an existing connection.
+  - This module does not change the customer gateway, virtual private gateway, transit gateway, or VPN concentrator
+    ID, routing mode, tunnel address family, acceleration, outside IP address type, or transport attachment of an
+    existing connection.
 author:
   - Taylor Kimball (@tkimball83)
 options:
@@ -22,7 +23,9 @@ options:
     choices: [ipsec.1]
     default: ipsec.1
   customer_gateway_id:
-    description: The customer gateway ID. Required to create a connection.
+    description:
+      - The customer gateway ID. Required to create a connection.
+      - This module does not change it on an existing connection.
     type: str
   enable_acceleration:
     description:
@@ -132,6 +135,7 @@ options:
   transit_gateway_id:
     description:
       - The transit gateway ID.
+      - This module does not change it on an existing connection.
       - Mutually exclusive with O(vpn_gateway_id).
     type: str
   transport_transit_gateway_attachment_id:
@@ -379,6 +383,7 @@ options:
       - The virtual private gateway ID.
       - When O(vpn_gateway_id), O(transit_gateway_id), and O(vpn_concentrator_id) are all omitted, EC2 creates a
         connection attached to no gateway.
+      - This module does not change it on an existing connection.
       - Mutually exclusive with O(transit_gateway_id).
     type: str
   wait_delay:

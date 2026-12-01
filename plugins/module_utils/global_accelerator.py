@@ -44,7 +44,7 @@ def list_accelerator_tags(client, module, accelerator_arn, missing_ok=False):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=msg)
 
-    return response.get("Tags", [])
+    return response["Tags"]
 
 
 def get_accelerator_by_arn(client, module, accelerator_arn, changed=False):

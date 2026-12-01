@@ -274,6 +274,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     EC2_BLANK_CHARACTERS,
     apply_tag_deltas,
+    ec2_tag_methods,
     reconcile_ec2_tags,
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
@@ -626,6 +627,10 @@ def ensure_present(client, module, owner_id, deadline=None):
             return ensure_present(client, module, owner_id, deadline=deadline)
 
         if changed and not module.check_mode:
+            # The tag writes are checked before the entries or size change, so an older botocore fails without
+            # modifying anything.
+            require_client_methods(module, client, "EC2", ec2_tag_methods(tags_to_set, tag_keys_to_unset))
+
             if entries_changed or resource_changed:
                 # Updates do not change tags, and ModifyManagedPrefixList may omit them.
                 current_tag_list = current.get("Tags", [])
@@ -663,7 +668,6 @@ def ensure_present(client, module, owner_id, deadline=None):
                     tag_keys_to_unset,
                     "EC2 VPC managed prefix list",
                     changed=entries_changed or resource_changed,
-                    check_sdk=True,
                 )
                 current = apply_tag_deltas(current, tags_to_set, tag_keys_to_unset)
         elif changed and module.check_mode:
@@ -714,7 +718,8 @@ def get_current(client, module, owner_id, changed=False):
     if prefix_list is None:
         return None, None
 
-    if prefix_list.get("State") == "delete-in-progress":
+    # ensure_present waits out a deleting list and fails on a list that failed to create, so neither needs entries.
+    if prefix_list.get("State") in ("create-failed", "delete-in-progress"):
         return prefix_list, None
 
     prefix_list_id = prefix_list.get("PrefixListId")

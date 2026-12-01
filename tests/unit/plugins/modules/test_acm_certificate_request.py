@@ -329,8 +329,10 @@ def run_token_request(described, listed=()):
 
     client.request_certificate.assert_called_once()
     client.describe_certificate.assert_called_with(CertificateArn="arn:replayed", aws_retry=True)
-    # Every status is listed before the request.
-    assert query.call_args_list[1].kwargs["CertificateStatuses"] == plugin.CERTIFICATE_STATUSES
+    # Every status is listed once, before the request; later listings only wait for the new certificate.
+    assert [call.kwargs.get("CertificateStatuses") for call in query.call_args_list] == [
+        plugin.CERTIFICATE_STATUSES
+    ] + [None] * (query.call_count - 1)
     assert require.call_args_list[1].args[3]["describe_certificate"] == ("CertificateArn",)
     return raised.value, query
 
@@ -362,7 +364,7 @@ def test_supplied_token_returning_a_certificate_that_cannot_be_reused_fails_with
         "certificate_arn": "arn:replayed",
     }
     # The certificate listing wait is skipped.
-    assert query.call_count == 2
+    assert query.call_count == 1
 
 
 def test_supplied_token_returning_a_usable_certificate_is_reported_as_requested():
@@ -399,7 +401,7 @@ def test_supplied_token_pending_certificate_created_by_the_request_is_reported_a
     assert isinstance(result, ModuleExit)
     assert result.values == {"changed": True, "certificate_arn": "arn:replayed"}
     # The certificate listing wait runs.
-    assert query.call_count == 2 + plugin.CERTIFICATE_LIST_ATTEMPTS
+    assert query.call_count == 1 + plugin.CERTIFICATE_LIST_ATTEMPTS
 
 
 @pytest.mark.parametrize(
@@ -442,7 +444,7 @@ def test_supplied_token_unusable_certificate_created_by_the_request_fails_as_cha
         "certificate_arn": "arn:replayed",
     }
     # The certificate listing wait is skipped.
-    assert query.call_count == 2
+    assert query.call_count == 1
 
 
 @pytest.mark.parametrize("domain_name", ["example.com", "EXAMPLE.com"])
@@ -456,8 +458,8 @@ def test_supplied_token_replaying_a_certificate_listed_before_the_request_fails_
             "SubjectAlternativeNames": ["example.com", "www.example.com"],
         },
         listed=[
-            {"CertificateArn": "arn:other", "DomainName": "other.example.com"},
-            {"CertificateArn": "arn:replayed", "DomainName": domain_name},
+            {"CertificateArn": "arn:other", "DomainName": "other.example.com", "Status": "ISSUED"},
+            {"CertificateArn": "arn:replayed", "DomainName": domain_name, "Status": "FAILED"},
         ],
     )
 
@@ -471,19 +473,60 @@ def test_supplied_token_replaying_a_certificate_listed_before_the_request_fails_
     }
 
 
-def test_list_certificate_arns_matches_the_domain_name_in_any_status():
+def test_list_domain_certificates_matches_the_domain_name_in_the_given_statuses():
     summaries = [
         {"CertificateArn": "arn:failed", "DomainName": "Example.com", "Status": "FAILED"},
         {"CertificateArn": "arn:other", "DomainName": "other.example.com"},
         {"CertificateArn": "arn:no-domain"},
     ]
     with patch.object(plugin, "query_list", return_value=summaries) as query:
-        assert plugin.list_certificate_arns(FakeModule({}), Mock(), "example.com") == {"arn:failed"}
+        assert plugin.list_domain_certificates(FakeModule({}), Mock(), "example.com", plugin.CERTIFICATE_STATUSES) == [
+            summaries[0]
+        ]
 
     assert query.call_args.kwargs == {
         "CertificateStatuses": plugin.CERTIFICATE_STATUSES,
         "Includes": {"keyTypes": plugin.CERTIFICATE_KEY_TYPES},
     }
+
+
+def test_supplied_token_lists_once_and_describes_only_reusable_statuses():
+    client = Mock()
+    client.request_certificate.return_value = {"CertificateArn": "arn:new"}
+    client.describe_certificate.side_effect = [
+        issued_certificate("arn:issued", SubjectAlternativeNames=["example.com", "other.example.com"]),
+        settled_new_certificate(["example.com", "www.example.com"]),
+    ]
+    module = FakeModule(
+        {
+            "domain_name": "example.com",
+            "idempotency_token": "Token_1",
+            "purge_tags": True,
+            "subject_alternative_names": ["www.example.com"],
+            "tags": None,
+        },
+        client=client,
+    )
+    listed = [
+        {"CertificateArn": "arn:failed", "DomainName": "example.com", "Status": "FAILED"},
+        {"CertificateArn": "arn:issued", "DomainName": "example.com", "Status": "ISSUED"},
+    ]
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "query_list", side_effect=[listed, [{"CertificateArn": "arn:new"}]]) as query,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.main()
+
+    assert raised.value.values == {"changed": True, "certificate_arn": "arn:new"}
+    assert query.call_count == 2
+    assert query.call_args_list[0].kwargs["CertificateStatuses"] == plugin.CERTIFICATE_STATUSES
+    assert "CertificateStatuses" not in query.call_args_list[1].kwargs
+    assert [call.kwargs["CertificateArn"] for call in client.describe_certificate.call_args_list] == [
+        "arn:issued",
+        "arn:new",
+    ]
 
 
 def issued_certificate(arn, **overrides):

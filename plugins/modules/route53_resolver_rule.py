@@ -458,7 +458,7 @@ def delete_resolver_rule(client, module, rule, deadline=None):
 def ensure_absent(client, module):
     deadline = wait_deadline(module)
     rule = get_resolver_rule_by_name(client, module)
-    if rule is not None and rule.get("RuleType", "FORWARD") != "FORWARD":
+    if rule is not None and rule["RuleType"] != "FORWARD":
         module.fail_json(
             changed=False,
             msg=(
@@ -781,8 +781,8 @@ def get_resolver_rule(client, module, resolver_rule_id, changed=False):
     return response["ResolverRule"]
 
 
-def get_resolver_rule_by_name(client, module, changed=False):
-    """Find the rule by name; changed reports whether the rule was already modified, for failure results."""
+def get_resolver_rule_by_name(client, module):
+    """Find the rule by name."""
     name = module.params["name"]
 
     rules = query_list(
@@ -791,7 +791,6 @@ def get_resolver_rule_by_name(client, module, changed=False):
         "list_resolver_rules",
         "ResolverRules",
         "Unable to list AWS Route53 Resolver rules",
-        changed=changed,
         Filters=ansible_dict_to_boto3_filter_list({"Name": name}),
     )
 
@@ -804,9 +803,7 @@ def get_resolver_rule_by_name(client, module, changed=False):
 
     if len(rules) > 1:
         rule_ids = sorted(rule["Id"] for rule in rules)
-        module.fail_json(
-            changed=changed, msg=f"Multiple AWS Route53 Resolver rules are named {name}: {', '.join(rule_ids)}"
-        )
+        module.fail_json(msg=f"Multiple AWS Route53 Resolver rules are named {name}: {', '.join(rule_ids)}")
 
     if not rules:
         return None
@@ -815,7 +812,7 @@ def get_resolver_rule_by_name(client, module, changed=False):
         return rules[0]
 
     # ListResolverRules returns the full rule, so only the tags need another call.
-    return resolver_resource_with_tags(client, module, rules[0], "rule", changed=changed)
+    return resolver_resource_with_tags(client, module, rules[0], "rule")
 
 
 def main():

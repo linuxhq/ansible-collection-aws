@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 IP_SET = {"Addresses": [], "ARN": "arn:ip-set", "Id": "wanted", "IPAddressVersion": "IPV4", "Name": "target"}
@@ -43,6 +45,10 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["argument_spec"]["scope"]["choices"] == ["cloudfront", "regional"]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["ip_sets"]["contains"], "wafv2", "IPSet")
 
 
 def test_cloudfront_scope_is_uppercase_for_aws():

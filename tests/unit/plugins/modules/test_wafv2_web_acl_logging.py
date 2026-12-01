@@ -9,7 +9,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     ModuleInitialized,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 ARN = "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/main/acl-1"
@@ -55,6 +57,11 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["required_if"] == [("state", "present", ["log_destination_configs"])]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    contains = documented_returns(plugin)["logging_configuration"]["contains"]
+    assert_documents_shape(contains, "wafv2", "LoggingConfiguration")
 
 
 @pytest.mark.parametrize(

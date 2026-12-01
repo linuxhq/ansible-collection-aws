@@ -175,7 +175,6 @@ def test_list_rejects_ambiguous_associations():
         plugin.get_resolver_rule_association_by_rule_and_vpc(Mock(), FakeModule(params()))
 
     assert "Multiple AWS Route53 Resolver rule associations" in raised.value.values["msg"]
-    assert raised.value.values["changed"] is False
 
 
 def test_check_mode_replacement_does_not_return_stale_id():

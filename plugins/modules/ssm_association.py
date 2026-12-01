@@ -444,7 +444,7 @@ try:
 except ImportError:
     pass
 
-from ansible.module_utils.common.dict_transformations import snake_dict_to_camel_dict
+from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict, snake_dict_to_camel_dict
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
     get_boto3_client_method_parameters,
@@ -458,7 +458,6 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import (
     compare_aws_tags,
 )
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
-    boto3_resource_to_ansible_dict,
     scrub_none_parameters,
 )
 
@@ -589,15 +588,9 @@ def ensure_present(client, module, current):
 
     current_comparable = None
     if current:
-        normalized_current = boto3_resource_to_ansible_dict(
-            current,
-            ignore_list=["TargetMaps"],
-            transform_tags=False,
-            force_tags=False,
-        )
         current_comparable = {
-            "schedule_expression": normalized_current.get("schedule_expression"),
-            "targets": comparable_targets(normalized_current.get("targets")),
+            "schedule_expression": current.get("ScheduleExpression"),
+            "targets": comparable_targets(camel_dict_to_snake_dict(target) for target in current.get("Targets", [])),
         }
         current_comparable = {key: value for key, value in current_comparable.items() if key in desired_comparable}
 
@@ -826,17 +819,22 @@ def main():
     }
     if state == "present":
         methods["describe_association"] = ("AssociationId",)
-        methods["create_association"] = ("Name", "ScheduleExpression", "Targets")
-        methods["update_association"] = (
-            "AssociationId",
-            "ScheduleExpression",
-            "Targets",
-        )
+        # Only supplied options are sent; an update resends the other current values the installed SDK accepts.
+        methods["create_association"] = ("Name",)
+        methods["update_association"] = ("AssociationId",)
         if association_name is not None:
             methods["create_association"] += ("AssociationName",)
 
+        for option, parameter in (("schedule_expression", "ScheduleExpression"), ("targets", "Targets")):
+            if module.params[option] is not None:
+                methods["create_association"] += (parameter,)
+                methods["update_association"] += (parameter,)
+
         if tags:
             methods["create_association"] += ("Tags",)
+
+        if tags is not None:
+            methods["list_tags_for_resource"] = ("ResourceId", "ResourceType")
 
         methods.update(ssm_tag_methods(tags, module.params["purge_tags"]))
 

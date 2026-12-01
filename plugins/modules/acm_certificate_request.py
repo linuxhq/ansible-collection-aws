@@ -141,6 +141,9 @@ CERTIFICATE_STATUSES = [
     "FAILED",
 ]
 
+# The statuses of a certificate this module can reuse.
+REUSABLE_CERTIFICATE_STATUSES = ["PENDING_VALIDATION", "ISSUED"]
+
 # Keep this list synchronized with ACM's KeyAlgorithm model so
 # list_certificates does not omit certificates that use non-default key types.
 CERTIFICATE_KEY_TYPES = [
@@ -166,34 +169,41 @@ def summary_can_match(summary, desired_names):
     if summary.get("Type", "AMAZON_ISSUED") != "AMAZON_ISSUED" or summary.get("ManagedBy"):
         return False
 
+    # Status is optional in the summary; the description is rechecked when it is missing.
+    if summary.get("Status", "ISSUED") not in REUSABLE_CERTIFICATE_STATUSES:
+        return False
+
     if summary.get("HasAdditionalSubjectAlternativeNames") is False and "SubjectAlternativeNameSummaries" in summary:
         return {name.lower() for name in summary["SubjectAlternativeNameSummaries"]} == desired_names
 
     return True
 
 
-def find_matching_certificate(module, client, normalized_domain_name, desired_names):
-    """Return the ARN of the newest reusable DNS-validated certificate, or None."""
+def list_domain_certificates(module, client, normalized_domain_name, certificate_statuses):
+    """Return the summaries of the listed certificates for the domain name in the given statuses."""
     summaries = query_list(
         module,
         client,
         "list_certificates",
         "CertificateSummaryList",
         "Unable to list AWS Certificate Manager certificates",
-        CertificateStatuses=["PENDING_VALIDATION", "ISSUED"],
+        CertificateStatuses=certificate_statuses,
         Includes={"keyTypes": CERTIFICATE_KEY_TYPES},
     )
 
-    candidate_summaries = []
-    for summary in summaries:
-        # The key-type filter also lists certificates without a domain name, such as
-        # imported ones with no common name or DNS name; they cannot match.
-        if "DomainName" not in summary or summary["DomainName"].lower() != normalized_domain_name:
-            continue
+    # The key-type filter also lists certificates without a domain name, such as
+    # imported ones with no common name or DNS name; they cannot match.
+    return [
+        summary
+        for summary in summaries
+        if "DomainName" in summary and summary["DomainName"].lower() == normalized_domain_name
+    ]
 
-        # Only describe certificates the summary cannot rule out; the details are rechecked below.
-        if summary_can_match(summary, desired_names):
-            candidate_summaries.append(summary)
+
+def find_matching_certificate(module, client, summaries, desired_names):
+    """Return the ARN of the newest reusable DNS-validated certificate among the summaries, or None."""
+    # Only describe certificates the summary cannot rule out; the details are rechecked below.
+    candidate_summaries = [summary for summary in summaries if summary_can_match(summary, desired_names)]
 
     if candidate_summaries:
         require_client_methods(
@@ -221,7 +231,7 @@ def find_matching_certificate(module, client, normalized_domain_name, desired_na
             )
 
         certificate = response["Certificate"]
-        if certificate["Status"] not in {"PENDING_VALIDATION", "ISSUED"}:
+        if certificate["Status"] not in REUSABLE_CERTIFICATE_STATUSES:
             continue
 
         if certificate.get("Type") != "AMAZON_ISSUED" or certificate.get("ManagedBy"):
@@ -245,25 +255,6 @@ def find_matching_certificate(module, client, normalized_domain_name, desired_na
             }
 
     return matched["CertificateArn"] if matched is not None else None
-
-
-def list_certificate_arns(module, client, normalized_domain_name):
-    """Return the ARNs of every listed certificate for the domain name, in any status."""
-    summaries = query_list(
-        module,
-        client,
-        "list_certificates",
-        "CertificateSummaryList",
-        "Unable to list AWS Certificate Manager certificates",
-        CertificateStatuses=CERTIFICATE_STATUSES,
-        Includes={"keyTypes": CERTIFICATE_KEY_TYPES},
-    )
-
-    return {
-        summary["CertificateArn"]
-        for summary in summaries
-        if "DomainName" in summary and summary["DomainName"].lower() == normalized_domain_name
-    }
 
 
 def request_certificate(module, client, domain_name, idempotency_token, subject_alternative_names, tags):
@@ -532,7 +523,14 @@ def main():
     )
 
     desired_names = {normalized_domain_name, *subject_alternative_names}
-    certificate_arn = find_matching_certificate(module, client, normalized_domain_name, desired_names)
+    # A supplied token can replay a certificate in any status, so list every status once.
+    summaries = list_domain_certificates(
+        module,
+        client,
+        normalized_domain_name,
+        REUSABLE_CERTIFICATE_STATUSES if idempotency_token is None else CERTIFICATE_STATUSES,
+    )
+    certificate_arn = find_matching_certificate(module, client, summaries, desired_names)
 
     if certificate_arn is None:
         if module.check_mode:
@@ -540,7 +538,7 @@ def main():
 
         listed_arns = None
         if idempotency_token is not None:
-            listed_arns = list_certificate_arns(module, client, normalized_domain_name)
+            listed_arns = {summary["CertificateArn"] for summary in summaries}
 
         requested_at = datetime.now(timezone.utc)
         certificate_arn = request_certificate(

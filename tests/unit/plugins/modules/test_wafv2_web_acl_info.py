@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 SUMMARY = {"Id": "acl-1", "Name": "main"}
@@ -43,6 +45,10 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["argument_spec"]["scope"]["choices"] == ["cloudfront", "regional"]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["web_acls"]["contains"], "wafv2", "WebACL")
 
 
 def test_custom_response_body_names_and_references_are_preserved():
