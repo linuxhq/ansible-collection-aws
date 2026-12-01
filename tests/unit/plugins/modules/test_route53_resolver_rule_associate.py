@@ -2,13 +2,13 @@ from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 
-from ansible_collections.linuxhq.aws.plugins.module_utils import wait as wait_utils
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver_rule_associate as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    failing_waiter,
 )
 
 ASSOCIATION = {
@@ -347,9 +347,6 @@ def test_association_that_fails_after_creation_reports_changed():
 
 @pytest.mark.parametrize("state", ["absent", "present"])
 def test_disassociation_wait_failure_reports_changed(state):
-    def failing_waiter(module, waiter, error_msg, changed=False, **kwargs):
-        module.fail_json(changed=changed, msg=error_msg)
-
     ensure = plugin.ensure_absent if state == "absent" else plugin.ensure_present
     with (
         patch.object(
@@ -365,54 +362,6 @@ def test_disassociation_wait_failure_reports_changed(state):
     assert (
         raised.value.values["msg"] == "Unable to wait for AWS Route53 Resolver rule association main to become deleted"
     )
-
-
-def waiter_configs(waiter):
-    """Return the WaiterConfig that reached each wait, for comparing with the expected remaining budgets."""
-    return [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list]
-
-
-def budget_configs(*timeouts):
-    return [wait_utils.custom_waiter_config(timeout, default_pause=5) for timeout in timeouts]
-
-
-def sdk_error():
-    return plugin.ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
-
-
-def test_waits_after_a_re_run_share_one_wait_timeout_budget():
-    waiter = Mock()
-    waiter.wait.side_effect = [None, sdk_error()]
-    with (
-        patch.object(
-            plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=dict(ASSOCIATION, Status="DELETING")
-        ),
-        patch.object(plugin, "custom_waiter", return_value=waiter),
-        patch.object(wait_utils.time, "monotonic", side_effect=[100, 100, 700]),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.ensure_present(Mock(), FakeModule(params(wait_timeout=1800)))
-
-    assert waiter_configs(waiter) == budget_configs(1800, 1200)
-
-
-def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():
-    waiter = Mock()
-    with (
-        patch.object(
-            plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=dict(ASSOCIATION, Status="DELETING")
-        ),
-        patch.object(plugin, "custom_waiter", return_value=waiter),
-        patch.object(wait_utils.time, "monotonic", side_effect=[100, 100, 1901]),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_present(Mock(), FakeModule(params(wait_timeout=1800)))
-
-    waiter.wait.assert_called_once()
-    assert raised.value.values == {
-        "changed": False,
-        "msg": "Unable to wait for AWS Route53 Resolver rule association main to become deleted",
-    }
 
 
 @pytest.mark.parametrize("wait", [False, True])

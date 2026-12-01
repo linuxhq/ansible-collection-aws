@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 
+from ansible.module_utils.common.validation import check_type_dict
+
 from ansible_collections.linuxhq.aws.plugins.module_utils import tags as tag_utils
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
@@ -88,6 +90,15 @@ def test_null_tag_keys_and_values_are_rejected(tags):
         require_valid_tags(FakeModule({}), tags)
 
     assert raised.value.values["msg"] == "tag keys and values must not be null"
+
+
+def test_tags_given_as_a_string_keep_their_key_normalization():
+    # Ansible's dict type parses a non-JSON string with literal_eval, so keys can be non-strings or null.
+    tags = check_type_dict("{123: 456}")
+    require_valid_tags(FakeModule({}), tags)
+    assert tags == {"123": "456"}
+    with pytest.raises(ModuleFail):
+        require_valid_tags(FakeModule({}), check_type_dict("{None: 'value'}"))
 
 
 def test_empty_tag_values_are_kept():
@@ -266,7 +277,6 @@ def test_ec2_tag_methods_lists_only_needed_methods(tags_to_set, tag_keys_to_unse
     assert ec2_tag_methods(tags_to_set, tag_keys_to_unset) == methods
 
 
-SSM_LIST_TAGS = ("list_tags_for_resource", ("ResourceId", "ResourceType"))
 SSM_ADD_TAGS = ("add_tags_to_resource", ("ResourceId", "ResourceType", "Tags"))
 SSM_REMOVE_TAGS = ("remove_tags_from_resource", ("ResourceId", "ResourceType", "TagKeys"))
 

@@ -573,16 +573,11 @@ def main():
     if name:
         cluster_names = [name]
     else:
-        require_client_methods(
-            module,
-            client,
-            "EKS",
-            {"list_clusters": ((("include",) if include else ()) + ("nextToken",))},
-        )
         request = {}
         if include:
             request["include"] = include
 
+        require_client_methods(module, client, "EKS", {"list_clusters": tuple(request) + ("nextToken",)})
         cluster_names = query_list(
             module,
             client,

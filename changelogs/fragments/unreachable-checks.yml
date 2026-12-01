@@ -1,0 +1,17 @@
+---
+minor_changes:
+  - ec2_vpc_vpn - remove the unreachable check-mode prediction for a pending VPN connection without tunnel outside
+    IP addresses; EC2 returns both tunnels with their outside IP addresses from creation on.
+  - pinpoint_sms_voice_phone_number - name the service in the failure message when tagging a phone number fails.
+  - ssm_document - do not read the document again after only promoting a version to the default version; the
+    version that was read before the promotion is returned.
+  - global_accelerator - document ``accelerator.status`` as always returned.
+  - global_accelerator_info - document ``accelerators[].status`` as always returned.
+  - route53_resolver_rule - document ``resolver_rule.name`` as always returned.
+  - ssm_instance_info - document that an empty ``instance_ids`` list adds no filter, so an ``InstanceIds`` key in
+    ``filters`` then applies.
+trivial:
+  - ec2_transit_gateway_route_table, eks_cluster_info, global_accelerator, pinpoint_sms_voice_phone_pool,
+    pinpoint_sms_voice_phone_pool_associate, route53_resolver_rule_info, wafv2_web_acl_logging - simplify internal
+    checks without changing behaviour.
+  - Share duplicated unit test helpers and remove tests of states the AWS APIs never return.

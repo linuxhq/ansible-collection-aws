@@ -193,6 +193,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
+    ansible_dict_to_boto3_filter_list,
     boto3_resource_list_to_ansible_dict,
     boto3_resource_to_ansible_dict,
 )
@@ -253,7 +254,7 @@ def main():
         )
         association_request = {}
         if filters:
-            association_request["Filters"] = ansible_dict_to_string_filter_list(
+            association_request["Filters"] = ansible_dict_to_boto3_filter_list(
                 {"ResolverRuleId": [rule["Id"] for rule in resolver_rules]}
             )
 

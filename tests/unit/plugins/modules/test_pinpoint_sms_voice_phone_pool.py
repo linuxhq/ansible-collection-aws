@@ -12,6 +12,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    model_mock_client,
 )
 
 
@@ -1429,7 +1430,7 @@ def test_absent_check_mode_predicts_the_delete_pool_response(deletion_protection
     deleted = {key: value for key, value in DESCRIBED_POOL.items() if key != "DeletionProtectionEnabled"}
     results = {}
     for check_mode in (False, True):
-        client = Mock()
+        client = model_mock_client("pinpoint-sms-voice-v2")
         client.update_pool.return_value = dict(DESCRIBED_POOL)
         client.delete_pool.return_value = dict(deleted, Status="DELETING")
         module = FakeModule(main_params(pool_id="pool-1", state="absent", wait=wait), check_mode=check_mode)
@@ -1843,7 +1844,7 @@ def described_pool(pool_id, **overrides):
 
 def named_pools_client(names):
     """Return a client whose ListTagsForResource gives each pool ARN its Name tag, or not found for None."""
-    client = Mock()
+    client = model_mock_client("pinpoint-sms-voice-v2")
 
     def list_tags(ResourceArn, aws_retry):
         if names[ResourceArn] is None:
@@ -1996,7 +1997,7 @@ def test_present_checks_only_the_pool_writes_it_can_send(pool_id, deletion_prote
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize("deletion_protection_enabled", [False, True])
 def test_absent_checks_its_writes_before_the_first_write(deletion_protection_enabled, check_mode):
-    client = Mock()
+    client = model_mock_client("pinpoint-sms-voice-v2")
     client.update_pool.return_value = dict(DESCRIBED_POOL)
     client.delete_pool.return_value = dict(DESCRIBED_POOL, Status="DELETING")
     module = FakeModule(main_params(pool_id="pool-1", state="absent"), check_mode=check_mode)

@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-import yaml
 
 from ansible_collections.linuxhq.aws.plugins.modules import ec2_transit_gateway_route_table_info as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -9,6 +8,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -148,7 +148,7 @@ def test_missing_route_table_id_returns_an_empty_list():
 
 
 def test_untagged_route_table_result_omits_tags_as_documented():
-    returned = yaml.safe_load(plugin.RETURN)["transit_gateway_route_tables"]["contains"]["tags"]["returned"]
+    returned = documented_returns(plugin)["transit_gateway_route_tables"]["contains"]["tags"]["returned"]
     assert returned != "always"
 
     module = FakeModule({"filters": None, "transit_gateway_route_table_ids": None}, client=Mock())

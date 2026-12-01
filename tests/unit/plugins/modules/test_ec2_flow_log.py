@@ -949,21 +949,6 @@ def test_partial_create_failure_reports_changed_when_other_flow_logs_were_create
     assert raised.value.values["changed"] is True
 
 
-def test_describe_after_create_reports_changed_on_failure():
-    client = Mock()
-    client.create_flow_logs.return_value = {"FlowLogIds": ["fl-new"]}
-    with (
-        patch.object(plugin, "get_flow_logs", return_value=[]),
-        patch.object(plugin, "query_list", side_effect=ModuleFail({"changed": True})) as query,
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.ensure_present(client, FakeModule(present_params()))
-
-    assert query.call_args.kwargs["changed"] is True
-    assert query.call_args.kwargs["FlowLogIds"] == ["fl-new"]
-
-
 @pytest.mark.parametrize(("missing_resource_ids", "changed"), [([], False), (["vpc-2"], True)])
 def test_tag_failure_reports_whether_flow_logs_were_created(missing_resource_ids, changed):
     client = Mock()

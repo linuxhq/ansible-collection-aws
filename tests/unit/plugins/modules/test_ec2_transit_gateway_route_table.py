@@ -13,6 +13,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleInitialized,
     assert_module_contract,
     assert_module_rejects,
+    documented_returns,
     model_mock_client,
 )
 
@@ -1691,7 +1692,7 @@ def test_absent_by_name_waits_by_id_for_deleting_route_tables(table_ids, wait):
 
 
 def test_untagged_route_table_result_omits_tags_as_documented():
-    returned = yaml.safe_load(plugin.RETURN)["transit_gateway_route_table"]["contains"]["tags"]["returned"]
+    returned = documented_returns(plugin)["transit_gateway_route_table"]["contains"]["tags"]["returned"]
     assert returned != "always"
 
     with pytest.raises(ModuleExit) as raised:

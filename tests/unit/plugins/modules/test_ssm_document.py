@@ -13,7 +13,10 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleInitialized,
     assert_documents_shape,
     assert_module_contract,
+    budget_configs,
     documented_returns,
+    sdk_error,
+    waiter_configs,
 )
 
 
@@ -989,11 +992,10 @@ def test_present_reads_tags_and_default_version_from_the_description(default_ver
     assert raised.value.values["changed"] is promoted
     assert raised.value.values["document"]["tags"] == {"Name": "example"}
     client.describe_document.assert_called_once_with(DocumentVersion="$LATEST", Name="example", aws_retry=True)
-    # The tags and the default version need no ListTagsForResource or GetDocument($DEFAULT) call.
+    # The tags and the default version need no ListTagsForResource or GetDocument($DEFAULT) call, and a promotion
+    # returns the version already read without reading it again.
     client.list_tags_for_resource.assert_not_called()
-    assert [read.kwargs["DocumentVersion"] for read in client.get_document.call_args_list] == ["$LATEST"] * (
-        2 if promoted else 1
-    )
+    assert [read.kwargs["DocumentVersion"] for read in client.get_document.call_args_list] == ["$LATEST"]
     if promoted:
         client.update_document_default_version.assert_called_once_with(
             DocumentVersion="2", Name="example", aws_retry=True
@@ -1255,19 +1257,6 @@ def test_existing_document_still_accepts_blank_tag_keys(check_mode):
         )
 
     client.create_document.assert_not_called()
-
-
-def waiter_configs(waiter):
-    """Return the WaiterConfig that reached each wait, for comparing with the expected remaining budgets."""
-    return [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list]
-
-
-def budget_configs(*timeouts):
-    return [wait_utils.custom_waiter_config(timeout, default_pause=5) for timeout in timeouts]
-
-
-def sdk_error():
-    return plugin.ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
 
 
 def run_default_version_waits(monotonic, waiter_results):

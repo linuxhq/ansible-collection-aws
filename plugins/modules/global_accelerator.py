@@ -548,7 +548,7 @@ accelerator:
       type: str
     status:
       description: The accelerator deployment status.
-      returned: when returned by AWS
+      returned: always
       type: str
       sample: DEPLOYED
     tags:
@@ -1764,7 +1764,7 @@ def require_compatible_retained_listeners(client, module, matched, updates, crea
     """
     desired_changes = [desired for current, desired in updates] + creates
     retained = [current for current, desired in matched if desired is None]
-    for current, unused_desired in matched:
+    for current in retained:
         if any(listeners_overlap(current, desired) for desired in desired_changes):
             module.fail_json(
                 changed=changed,

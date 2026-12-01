@@ -15,6 +15,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.route53_resolver impor
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleFail,
+    failing_query,
 )
 
 
@@ -88,9 +89,6 @@ def test_comparable_ips_matches_keeps_endpoint_subnet_pairing():
 
 @pytest.mark.parametrize("resource_type", ["endpoint", "rule"])
 def test_resolver_resource_with_tags_adds_tags_and_keeps_the_message(resource_type):
-    def failing_query(module, client, method_name, result_key, error_msg, changed=False, **kwargs):
-        module.fail_json(changed=changed, msg=error_msg)
-
     resource = {"Arn": "arn:resource", "Id": "rslvr-1"}
     with patch.object(route53_resolver_utils, "query_list", return_value=[{"Key": "Name", "Value": "main"}]) as query:
         tagged = resolver_resource_with_tags(Mock(), FakeModule({}), resource, resource_type)

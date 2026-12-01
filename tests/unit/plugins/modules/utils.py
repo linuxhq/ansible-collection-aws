@@ -6,9 +6,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 import yaml
+from botocore.exceptions import ClientError
 from botocore.session import get_session
 
 from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict
+
+from ansible_collections.linuxhq.aws.plugins.module_utils import wait as wait_utils
 
 HEADER = [
     "#!/usr/bin/python",
@@ -106,6 +109,29 @@ def model_mock_client(service):
     """
     meta = model_client(service).meta
     return Mock(meta=meta, _service_model=meta.service_model)
+
+
+def failing_waiter(module, waiter, error_msg, changed=False, **kwargs):
+    """Stand in for run_waiter, failing as it does when the wait fails."""
+    module.fail_json(changed=changed, msg=error_msg)
+
+
+def failing_query(module, client, method_name, result_key, error_msg, changed=False, **kwargs):
+    """Stand in for query_list, failing as it does when the query fails."""
+    module.fail_json(changed=changed, msg=error_msg)
+
+
+def waiter_configs(waiter):
+    """Return the WaiterConfig that reached each wait, for comparing with the expected remaining budgets."""
+    return [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list]
+
+
+def budget_configs(*timeouts):
+    return [wait_utils.custom_waiter_config(timeout, default_pause=5) for timeout in timeouts]
+
+
+def sdk_error():
+    return ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
 
 
 def documented_returns(plugin):

@@ -651,7 +651,8 @@ def ensure_present(client, module):
                     msg=f"Unable to set the default version of AWS Systems Manager document {name}",
                 )
 
-        if resource_changed or default_version_to_promote:
+        # A promotion alone already holds the GetDocument read of the version it promotes.
+        if resource_changed:
             # Only creation reaches here with a numbered version, which is always version 1.
             refreshed = get_document(client, module, changed=True)
             if refreshed and same_json(comparable_document(refreshed), desired_comparable):

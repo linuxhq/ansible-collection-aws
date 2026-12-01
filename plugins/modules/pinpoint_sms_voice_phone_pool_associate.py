@@ -193,9 +193,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.validation import require_non_blank
 
-# Listed association fields that the DisassociateOriginationIdentity response does not model.
-DISASSOCIATE_OMITTED_FIELDS = ("NumberCapabilities", "PhoneNumber")
-
 
 def current_associations(client, module, changed=False):
     """Return the pool fields the listing reports once, and the pool's associations with those fields added.
@@ -367,8 +364,10 @@ def ensure_absent(client, module):
         )
 
     if changed and module.check_mode:
-        # A real run returns the DisassociateOriginationIdentity response, without the listed capabilities or number.
-        association = {key: value for key, value in association.items() if key not in DISASSOCIATE_OMITTED_FIELDS}
+        # A real run returns the DisassociateOriginationIdentity response, and botocore drops the members its model
+        # lacks, such as the listed capabilities and number, so keep only the fields that response models.
+        disassociated_fields = client.meta.service_model.shape_for("DisassociateOriginationIdentityResult").members
+        association = {key: value for key, value in association.items() if key in disassociated_fields}
 
     if changed and not module.check_mode:
         response = None

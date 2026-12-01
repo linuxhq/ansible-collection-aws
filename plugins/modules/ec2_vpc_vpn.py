@@ -408,8 +408,6 @@ attributes:
   check_mode:
     description:
       - Predicts changes without mutating AWS. Returns current state for updates and an empty dictionary for creation or deletion.
-      - Conservatively predicts supplied tunnel settings and O(pre_shared_key_storage) as changed while a pending VPN
-        has unallocated endpoints.
     support: full
   diff_mode:
     description: Diff mode is not supported.
@@ -1142,26 +1140,14 @@ def valid_pre_shared_key(value):
     return bool(re.fullmatch(r"[A-Za-z0-9._]{8,64}", value)) and not value.startswith("0")
 
 
-def endpoints_unassigned(connection):
-    current = connection["Options"].get("TunnelOptions") or []
-    return connection["State"] == "pending" and (
-        len(current) < 2 or any(not tunnel.get("OutsideIpAddress") for tunnel in current)
-    )
-
-
 def storage_targets(module, connection):
     """Return the outside IPs of tunnels whose keys are not stored as pre_shared_key_storage requests."""
     storage = module.params["pre_shared_key_storage"]
     if storage is None:
         return []
 
-    if module.check_mode and endpoints_unassigned(connection):
-        # As in tunnel_deltas, an unresolved target that must never reach a modifying SDK call.
-        return [None]
-
-    current = connection["Options"].get("TunnelOptions") or []
     targets = []
-    for tunnel in current:
+    for tunnel in connection["Options"]["TunnelOptions"]:
         # Live: EC2 returns a tunnel's key only while the VPN service stores it, never from Secrets Manager.
         key = tunnel.get("PreSharedKey")
         if ("Standard" if key else "SecretsManager") == storage:
@@ -1173,7 +1159,7 @@ def storage_targets(module, connection):
 
 
 def tunnel_deltas(module, connection):
-    current = connection["Options"].get("TunnelOptions") or []
+    current = connection["Options"]["TunnelOptions"]
     desired_tunnels = module.params["tunnel_options"] or []
     explicit = [bool(tunnel.get("outside_ip_address")) for tunnel in desired_tunnels]
     if any(explicit) and not all(explicit):
@@ -1186,16 +1172,10 @@ def tunnel_deltas(module, connection):
     if (
         len(desired_tunnels) == 1
         and not any(explicit)
-        and (len(current) > 1 or connection["State"] == "pending")
+        and len(current) > 1
         and any(desired_tunnels[0].get(name) is not None for name in ("tunnel_inside_cidr", "tunnel_inside_ipv6_cidr"))
     ):
         module.fail_json(msg="Select a specific tunnel when updating a tunnel inside CIDR")
-
-    if module.check_mode and endpoints_unassigned(connection):
-        # Predict supplied changes until EC2 assigns the endpoints. These unresolved
-        # targets are check-mode only and must never reach a modifying SDK call.
-        requests = [(tunnel.get("outside_ip_address"), tunnel_request(tunnel)) for tunnel in desired_tunnels]
-        return [(outside_ip, request) for outside_ip, request in requests if request]
 
     sorted_current = []
     if len(desired_tunnels) > 1 and not any(explicit):
@@ -1664,7 +1644,7 @@ def ensure_present(client, module, connection):
 
     validate_configuration(module, connection, changed=mutated)
 
-    # Creation already submitted tunnel options and key storage before EC2 allocated their outside IPs.
+    # Creation already submitted tunnel options and key storage.
     tunnels = [] if changed else tunnel_deltas(module, connection)
     stored = [] if changed else storage_targets(module, connection)
     # EC2 changes key storage per tunnel, so each tunnel is modified once with its other changes.

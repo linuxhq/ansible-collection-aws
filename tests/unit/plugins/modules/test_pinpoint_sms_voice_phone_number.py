@@ -15,6 +15,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_documents_shape,
     assert_module_contract,
+    assert_module_rejects,
     documented_returns,
     model_client,
     model_mock_client,
@@ -130,7 +131,8 @@ def test_new_number_request_sends_deduplicated_capabilities():
 
 
 def test_simulator_numbers_require_transactional_messages():
-    module = FakeModule(
+    assert_module_rejects(
+        plugin,
         {
             "iso_country_code": "US",
             "message_type": "PROMOTIONAL",
@@ -139,15 +141,9 @@ def test_simulator_numbers_require_transactional_messages():
             "number_type": "SIMULATOR",
             "state": "present",
             "tags": None,
-        }
+        },
+        "message_type must be TRANSACTIONAL when number_type is SIMULATOR",
     )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.main()
-
-    assert "must be TRANSACTIONAL" in raised.value.values["msg"]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1270,7 +1266,7 @@ def test_tag_failure_reports_whether_the_number_was_updated(deletion_protection_
     ):
         run_ensure_present(client, module)
 
-    assert raised.value.values["msg"] == "Unable to tag phone number arn:phone"
+    assert raised.value.values["msg"] == "Unable to tag Pinpoint SMS Voice V2 phone number arn:phone"
     assert raised.value.values["changed"] is changed
     assert client.update_phone_number.called is changed
 
@@ -1408,7 +1404,13 @@ def test_name_matched_number_converges_tags_instead_of_requesting(tags, purge_ta
     assert raised.value.values["phone_number_id"] == "phone-1"
     assert raised.value.values["phone_number"]["tags"] == expected
     reconcile.assert_called_once_with(
-        module, client, "arn:phone-1", tags_to_set, tag_keys_to_unset, "phone number", changed=False
+        module,
+        client,
+        "arn:phone-1",
+        tags_to_set,
+        tag_keys_to_unset,
+        "Pinpoint SMS Voice V2 phone number",
+        changed=False,
     )
     client.request_phone_number.assert_not_called()
 
@@ -2415,7 +2417,9 @@ def test_name_overrides_a_name_entry_in_tags_when_updating(phone_number_id, chec
     if check_mode:
         reconcile.assert_not_called()
     else:
-        reconcile.assert_called_once_with(module, client, "arn:phone-1", tags_to_set, [], "phone number", changed=False)
+        reconcile.assert_called_once_with(
+            module, client, "arn:phone-1", tags_to_set, [], "Pinpoint SMS Voice V2 phone number", changed=False
+        )
 
     client.request_phone_number.assert_not_called()
 
@@ -2439,7 +2443,7 @@ def test_omitted_tags_manage_only_the_name_tag(phone_number_id):
     if phone_number_id:
         assert raised.value.values["changed"] is True
         reconcile.assert_called_once_with(
-            module, client, "arn:phone-1", {"Name": "sms"}, [], "phone number", changed=False
+            module, client, "arn:phone-1", {"Name": "sms"}, [], "Pinpoint SMS Voice V2 phone number", changed=False
         )
     else:
         assert raised.value.values["changed"] is False

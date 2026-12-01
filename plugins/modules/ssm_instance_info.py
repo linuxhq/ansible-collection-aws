@@ -38,6 +38,7 @@ options:
       - EC2 instance IDs or managed instance IDs used to limit the result set.
       - This is added as an C(InstanceIds) Systems Manager instance filter and
         takes precedence over a C(InstanceIds) key in O(filters).
+      - An empty list adds no filter, and then an C(InstanceIds) key in O(filters) applies.
     elements: str
     type: list
   ping_status:
