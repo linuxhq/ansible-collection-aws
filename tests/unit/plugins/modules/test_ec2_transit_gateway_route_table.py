@@ -350,15 +350,6 @@ def test_static_route_matches_attachment():
     assert not plugin.desired_route_matches(route, {"transit_gateway_attachment_id": "tgw-attach-2"})
 
 
-def test_check_mode_builds_blackhole_route():
-    # EC2 returns a blackhole route without TransitGatewayAttachments (live probe).
-    assert plugin.check_mode_route({"blackhole": True, "destination_cidr_block": "10.0.0.0/8"}) == {
-        "DestinationCidrBlock": "10.0.0.0/8",
-        "State": "blackhole",
-        "Type": "static",
-    }
-
-
 def test_check_mode_builds_attachment_route():
     desired = {"destination_cidr_block": "10.0.0.0/8", "transit_gateway_attachment_id": "tgw-attach-1"}
     assert plugin.check_mode_route(desired) == {

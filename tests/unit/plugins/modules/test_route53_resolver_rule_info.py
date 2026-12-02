@@ -53,8 +53,9 @@ def test_empty_rules_skip_association_query(filters, request_kwargs):
         "Unable to list AWS Route53 Resolver rules",
         **request_kwargs,
     )
+    # Filters is checked only when it is sent.
     require.assert_called_once_with(
-        module, client, "Route53 Resolver", {"list_resolver_rules": ("Filters", "NextToken")}
+        module, client, "Route53 Resolver", {"list_resolver_rules": ("NextToken", *request_kwargs)}
     )
     assert raised.value.values == {"changed": False, "resolver_rules": []}
 
@@ -73,7 +74,7 @@ def test_associations_are_listed_for_the_found_rules(filters, association_kwargs
     rules = [{"Arn": "arn:rule-1", "Id": "rule-1"}, {"Arn": "arn:rule-2", "Id": "rule-2"}]
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "query_list", side_effect=[rules, []]) as query,
         patch.object(plugin, "paginated_query_with_retries", return_value={"Tags": []}),
         pytest.raises(ModuleExit),
@@ -82,6 +83,8 @@ def test_associations_are_listed_for_the_found_rules(filters, association_kwargs
 
     assert query.call_args_list[1].args[2] == "list_resolver_rule_associations"
     assert query.call_args_list[1].kwargs == association_kwargs
+    # Filters is checked only when it is sent.
+    assert require.call_args.args[3]["list_resolver_rule_associations"] == ("NextToken", *association_kwargs)
 
 
 def test_rule_deleted_during_listing_is_dropped():
@@ -153,28 +156,6 @@ def test_detail_methods_are_checked_only_when_rules_exist():
         ["list_resolver_rules"],
         ["list_resolver_rule_associations", "list_tags_for_resource"],
     ]
-
-
-def test_aws_owned_rule_skips_the_tag_lookup():
-    module = FakeModule({"filters": None}, client=Mock())
-    rule = {
-        "Arn": "arn:aws:route53resolver:us-east-1::autodefined-rule/rslvr-autodefined-rr-internet-resolver",
-        "DomainName": ".",
-        "Id": "rslvr-autodefined-rr-internet-resolver",
-        "OwnerId": "Route 53 Resolver",
-        "RuleType": "RECURSIVE",
-    }
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", side_effect=[[rule], []]),
-        patch.object(plugin, "paginated_query_with_retries") as list_tags,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    list_tags.assert_not_called()
-    assert raised.value.values["resolver_rules"][0]["tags"] == {}
 
 
 def test_rule_shared_with_this_account_skips_the_tag_lookup():

@@ -1219,9 +1219,7 @@ def endpoint_group_requires_update(current, desired, scope=None):
             return True
 
     if desired["endpoint_configurations"] is not None:
-        current_endpoints = {
-            endpoint.get("endpoint_id"): endpoint for endpoint in current.get("endpoint_descriptions", [])
-        }
+        current_endpoints = {endpoint["endpoint_id"]: endpoint for endpoint in current["endpoint_descriptions"]}
         matched_ids = set()
         for configuration in desired["endpoint_configurations"]:
             endpoint_id = configuration["endpoint_id"]
@@ -1383,7 +1381,7 @@ def predicted_endpoint_group(current, desired, default_health_check_port=None, s
 
     if desired["endpoint_configurations"] is not None:
         current_endpoints = {
-            endpoint.get("endpoint_id"): endpoint for endpoint in (current or {}).get("endpoint_descriptions", [])
+            endpoint["endpoint_id"]: endpoint for endpoint in (current["endpoint_descriptions"] if current else [])
         }
         endpoint_descriptions = []
         for configuration in desired["endpoint_configurations"]:
@@ -2409,12 +2407,11 @@ def ensure_present(client, module, deadline=None):
             # response and the deployed accelerator both omit them.
             if desired.get("ip_address_type") == "IPV4":
                 accelerator.pop("DualStackDnsName", None)
-                if accelerator.get("IpSets"):
-                    accelerator["IpSets"] = [
-                        ip_set
-                        for ip_set in accelerator["IpSets"]
-                        if "IPv6" not in (ip_set.get("IpAddressFamily"), ip_set.get("IpFamily"))
-                    ]
+                accelerator["IpSets"] = [
+                    ip_set
+                    for ip_set in accelerator["IpSets"]
+                    if "IPv6" not in (ip_set.get("IpAddressFamily"), ip_set.get("IpFamily"))
+                ]
         else:
             try:
                 response = client.update_accelerator(

@@ -23,13 +23,7 @@ def test_module_contract():
 
 def test_list_capability_includes_pagination_parameters():
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "present",
-        },
+        associate_params(iso_country_code=None, origination_identity="sender-1"),
         client=Mock(),
     )
     with (
@@ -44,13 +38,7 @@ def test_list_capability_includes_pagination_parameters():
 
 def test_absent_capabilities_leave_describe_pools_to_the_last_identity_check():
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "phone-1",
-            "pool_id": "pool-1",
-            "state": "absent",
-        },
+        associate_params(iso_country_code=None, state="absent"),
         client=Mock(),
     )
     with (
@@ -77,14 +65,7 @@ def test_association_matches_id_or_arn():
 
 
 def test_association_request_omits_empty_client_token():
-    module = SimpleNamespace(
-        params={
-            "client_token": None,
-            "iso_country_code": "US",
-            "origination_identity": "phone-1",
-            "pool_id": "pool-1",
-        }
-    )
+    module = SimpleNamespace(params=associate_params())
     assert plugin.association_request(module) == {
         "IsoCountryCode": "US",
         "OriginationIdentity": "phone-1",
@@ -93,14 +74,7 @@ def test_association_request_omits_empty_client_token():
 
 
 def test_country_code_is_optional_for_non_country_specific_identities():
-    module = SimpleNamespace(
-        params={
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-        }
-    )
+    module = SimpleNamespace(params=associate_params(iso_country_code=None, origination_identity="sender-1"))
     association = {
         "IsoCountryCode": "US",
         "OriginationIdentity": "sender-1",
@@ -119,15 +93,7 @@ def test_present_returns_the_association_response_without_comparing_it():
         "OriginationIdentity": "sender-2",
         "PoolId": "pool-1",
     }
-    module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "present",
-        }
-    )
+    module = FakeModule(associate_params(iso_country_code=None, origination_identity="sender-1"))
     with (
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value={"OriginationIdentities": []}),
         pytest.raises(ModuleExit) as raised,
@@ -146,13 +112,11 @@ def test_present_with_pool_arn_returns_the_pool_id_in_every_mode(check_mode):
         "PoolId": "pool-1",
     }
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1",
-            "state": "present",
-        },
+        associate_params(
+            iso_country_code=None,
+            origination_identity="sender-1",
+            pool_id="arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1",
+        ),
         check_mode=check_mode,
     )
     with (
@@ -184,13 +148,7 @@ def test_present_with_identity_arn_returns_the_identity_id_in_every_mode(check_m
         "PoolId": "pool-1",
     }
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": "US",
-            "origination_identity": identity_arn,
-            "pool_id": "pool-1",
-            "state": "present",
-        },
+        associate_params(origination_identity=identity_arn),
         check_mode=check_mode,
     )
     with (
@@ -216,13 +174,7 @@ def test_present_unchanged_returns_the_pool_id_and_arn(check_mode):
     pool_arn = "arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1"
     sender_arn = "arn:aws:sms-voice:us-east-1:123456789012:sender-id/sender-1/US"
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": "US",
-            "origination_identity": sender_arn,
-            "pool_id": pool_arn,
-            "state": "present",
-        },
+        associate_params(origination_identity=sender_arn, pool_id=pool_arn),
         check_mode=check_mode,
     )
     listed = {
@@ -267,13 +219,7 @@ def test_present_new_association_returns_the_listed_pool_arn_in_every_mode(pool_
         "PoolId": "pool-1",
     }
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": "US",
-            "origination_identity": "sender-2",
-            "pool_id": pool_id,
-            "state": "present",
-        },
+        associate_params(origination_identity="sender-2", pool_id=pool_id),
         check_mode=check_mode,
     )
     listed = {
@@ -345,15 +291,7 @@ def test_sender_id_association_is_found_without_letter_case(origination_identity
 
 def test_disassociate_response_without_the_identity_is_returned_unchanged():
     client = Mock(disassociate_origination_identity=Mock(return_value={"PoolId": "pool-1"}))
-    module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "absent",
-        }
-    )
+    module = FakeModule(associate_params(iso_country_code=None, origination_identity="sender-1", state="absent"))
     with (
         patch.object(
             plugin,
@@ -391,15 +329,7 @@ def test_absent_does_not_return_association_that_disappeared():
         {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
         "DisassociateOriginationIdentity",
     )
-    module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "absent",
-        }
-    )
+    module = FakeModule(associate_params(iso_country_code=None, origination_identity="sender-1", state="absent"))
     with (
         patch.object(
             plugin,
@@ -522,13 +452,7 @@ def pool_not_found():
 def test_present_fails_when_pool_does_not_exist(check_mode):
     client = Mock()
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-missing",
-            "state": "present",
-        },
+        associate_params(iso_country_code=None, origination_identity="sender-1", pool_id="pool-missing"),
         check_mode=check_mode,
     )
     with (
@@ -544,13 +468,7 @@ def test_present_fails_when_pool_does_not_exist(check_mode):
 def test_absent_reports_no_change_when_pool_does_not_exist():
     client = Mock()
     module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-missing",
-            "state": "absent",
-        }
+        associate_params(iso_country_code=None, origination_identity="sender-1", pool_id="pool-missing", state="absent")
     )
     with (
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=pool_not_found()),
@@ -564,13 +482,12 @@ def test_absent_reports_no_change_when_pool_does_not_exist():
 
 def absent_params(origination_identity="phone-1", check_mode=False):
     return FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": origination_identity,
-            "pool_id": "arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1",
-            "state": "absent",
-        },
+        associate_params(
+            iso_country_code=None,
+            origination_identity=origination_identity,
+            pool_id="arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1",
+            state="absent",
+        ),
         check_mode=check_mode,
     )
 
@@ -581,7 +498,12 @@ PHONE_1 = {
     "OriginationIdentityArn": "arn:aws:sms-voice:us-east-1:123456789012:phone-number/phone-1",
     "PhoneNumber": "+12065550100",
 }
-PHONE_2 = dict(PHONE_1, OriginationIdentity="phone-2", PhoneNumber="+12065550101")
+PHONE_2 = dict(
+    PHONE_1,
+    OriginationIdentity="phone-2",
+    OriginationIdentityArn="arn:aws:sms-voice:us-east-1:123456789012:phone-number/phone-2",
+    PhoneNumber="+12065550101",
+)
 SENDER_1 = {
     "IsoCountryCode": "US",
     "OriginationIdentity": "sender-1",
@@ -839,13 +761,7 @@ def test_absent_does_not_send_the_client_token():
 
 def test_absent_capabilities_do_not_require_the_client_token():
     module = FakeModule(
-        {
-            "client_token": "token-1",
-            "iso_country_code": "US",
-            "origination_identity": "phone-1",
-            "pool_id": "pool-1",
-            "state": "absent",
-        },
+        associate_params(client_token="token-1", state="absent"),
         client=Mock(),
     )
     with (
@@ -1062,13 +978,7 @@ def test_client_token_reused_after_a_disassociation_fails_naming_the_token(liste
     client = Mock()
     client.associate_origination_identity.return_value = {"OriginationIdentity": "sender-1", "PoolId": "pool-1"}
     module = FakeModule(
-        {
-            "client_token": "token-1",
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "present",
-        }
+        associate_params(client_token="token-1", iso_country_code=None, origination_identity="sender-1")
     )
     listings = [{"OriginationIdentities": []}, {"OriginationIdentities": listed_after}]
     with (
@@ -1091,15 +1001,7 @@ def test_client_token_reused_after_a_disassociation_fails_naming_the_token(liste
 def test_association_without_client_token_is_not_listed_again():
     client = Mock()
     client.associate_origination_identity.return_value = {"OriginationIdentity": "sender-1", "PoolId": "pool-1"}
-    module = FakeModule(
-        {
-            "client_token": None,
-            "iso_country_code": None,
-            "origination_identity": "sender-1",
-            "pool_id": "pool-1",
-            "state": "present",
-        }
-    )
+    module = FakeModule(associate_params(iso_country_code=None, origination_identity="sender-1"))
     with (
         patch.object(
             pinpoint_sms_voice, "paginated_query_with_retries", return_value={"OriginationIdentities": []}

@@ -309,7 +309,10 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.pinpoint_sms_voice imp
     list_tags,
     predicted_origination_identity,
 )
-from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import require_client_methods
+from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
+    query_list,
+    require_client_methods,
+)
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
     reconcile_arn_tags,
@@ -554,18 +557,14 @@ def require_no_notify_configurations(client, module, pool):
         return
 
     pool_id = pool["PoolId"]
-    try:
-        response = paginated_query_with_retries(
-            client,
-            "describe_notify_configurations",
-            Filters=[{"Name": "default-pool", "Values": [pool_id]}],
-        )
-    except (BotoCoreError, ClientError) as e:
-        module.fail_json_aws(
-            e, msg=f"Unable to describe Pinpoint SMS Voice V2 notify configurations for pool {pool_id}"
-        )
-
-    configurations = response.get("NotifyConfigurations", [])
+    configurations = query_list(
+        module,
+        client,
+        "describe_notify_configurations",
+        "NotifyConfigurations",
+        f"Unable to describe Pinpoint SMS Voice V2 notify configurations for pool {pool_id}",
+        Filters=[{"Name": "default-pool", "Values": [pool_id]}],
+    )
     if configurations:
         configuration_ids = sorted(configuration["NotifyConfigurationId"] for configuration in configurations)
         module.fail_json(

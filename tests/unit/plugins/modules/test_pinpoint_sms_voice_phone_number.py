@@ -70,26 +70,12 @@ def test_documented_returns_cover_the_sdk_shape(shape_name):
 def test_lookup_checks_the_describe_parameters_it_sends():
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule(
-        {
-            "client_token": None,
-            "deletion_protection_enabled": False,
-            "international_sending_enabled": None,
-            "number_capabilities": ["MMS", "RCS", "SMS", "VOICE"],
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "sms",
-            "number_type": "LONG_CODE",
-            "opt_out_list_name": None,
-            "pool_id": None,
-            "registration_id": None,
-            "phone_number_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-            "wait_delay": 5,
-            "wait_timeout": 300,
-        },
+        phone_number_params(
+            deletion_protection_enabled=False,
+            number_capabilities=["MMS", "RCS", "SMS", "VOICE"],
+            wait_delay=5,
+            wait_timeout=300,
+        ),
         check_mode=True,
         client=client,
     )
@@ -317,25 +303,7 @@ def test_absent_ignores_empty_identifiers_used_only_with_present():
 
 def test_existing_number_matches_capabilities_without_order():
     client = Mock()
-    module = FakeModule(
-        {
-            "deletion_protection_enabled": False,
-            "international_sending_enabled": None,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "sms",
-            "number_capabilities": ["SMS", "VOICE"],
-            "number_type": "LONG_CODE",
-            "opt_out_list_name": None,
-            "pool_id": None,
-            "registration_id": None,
-            "phone_number_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        }
-    )
+    module = FakeModule(phone_number_params(deletion_protection_enabled=False, number_capabilities=["SMS", "VOICE"]))
     current = {
         "DeletionProtectionEnabled": False,
         "IsoCountryCode": "US",
@@ -360,23 +328,11 @@ def test_existing_number_matches_capabilities_without_order():
 def test_existing_number_matches_pool_and_opt_out_list_arns():
     client = Mock()
     module = FakeModule(
-        {
-            "deletion_protection_enabled": False,
-            "international_sending_enabled": None,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "sms",
-            "number_capabilities": ["SMS"],
-            "number_type": "LONG_CODE",
-            "opt_out_list_name": "arn:aws:sms-voice:us-east-1:1:opt-out-list/list-1",
-            "pool_id": "arn:aws:sms-voice:us-east-1:1:pool/pool-1",
-            "registration_id": None,
-            "phone_number_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        }
+        phone_number_params(
+            deletion_protection_enabled=False,
+            opt_out_list_name="arn:aws:sms-voice:us-east-1:1:opt-out-list/list-1",
+            pool_id="arn:aws:sms-voice:us-east-1:1:pool/pool-1",
+        )
     )
     current = {
         "DeletionProtectionEnabled": False,
@@ -407,24 +363,12 @@ def test_existing_number_matches_pool_and_opt_out_list_arns():
 def test_check_mode_projects_deduplicated_request_without_client_token():
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule(
-        {
-            "client_token": "secret-token",
-            "deletion_protection_enabled": True,
-            "international_sending_enabled": False,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "sms",
-            "number_capabilities": ["VOICE", "SMS", "SMS"],
-            "number_type": "LONG_CODE",
-            "opt_out_list_name": None,
-            "pool_id": None,
-            "registration_id": None,
-            "phone_number_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        },
+        phone_number_params(
+            client_token="secret-token",
+            deletion_protection_enabled=True,
+            international_sending_enabled=False,
+            number_capabilities=["VOICE", "SMS", "SMS"],
+        ),
         check_mode=True,
     )
     with (
@@ -833,60 +777,51 @@ def test_absent_release_race_reports_whether_the_number_was_changed(deletion_pro
     assert "phone_number" not in raised.value.values
 
 
-def test_explicit_number_tags_preserve_resource_identity():
-    for purge in (False, True):
-        for check in (False, True):
-            client = Mock()
-            current = {
-                "PhoneNumberId": "phone-1",
-                "PhoneNumberArn": "arn:phone-1",
-                "Status": "ACTIVE",
-                "IsoCountryCode": "US",
-                "MessageType": "TRANSACTIONAL",
-                "NumberType": "SIMULATOR",
-                "NumberCapabilities": ["SMS"],
-                "DeletionProtectionEnabled": False,
-            }
-            module = FakeModule(
-                {
-                    "phone_number_id": "phone-1",
-                    "purge_tags": purge,
-                    "tags": {"Keep": "updated"},
-                    "deletion_protection_enabled": False,
-                    "international_sending_enabled": None,
-                    "iso_country_code": "US",
-                    "message_type": "TRANSACTIONAL",
-                    "name": "sms",
-                    "number_capabilities": ["SMS"],
-                    "number_type": "SIMULATOR",
-                    "opt_out_list_name": None,
-                    "pool_id": None,
-                    "registration_id": None,
-                    "wait": True,
-                    "state": "present",
-                },
-                check_mode=check,
-            )
-            with (
-                patch.object(plugin, "get_phone_number", return_value=current),
-                patch.object(plugin, "phone_number_tags", return_value={"Keep": "old", "Extra": "preserved"}),
-                patch.object(plugin, "require_client_methods"),
-                pytest.raises(ModuleExit) as raised,
-            ):
-                run_ensure_present(client, module)
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("purge", [False, True])
+def test_explicit_number_tags_preserve_resource_identity(purge, check):
+    client = Mock()
+    current = {
+        "PhoneNumberId": "phone-1",
+        "PhoneNumberArn": "arn:phone-1",
+        "Status": "ACTIVE",
+        "IsoCountryCode": "US",
+        "MessageType": "TRANSACTIONAL",
+        "NumberType": "SIMULATOR",
+        "NumberCapabilities": ["SMS"],
+        "DeletionProtectionEnabled": False,
+    }
+    module = FakeModule(
+        phone_number_params(
+            deletion_protection_enabled=False,
+            number_type="SIMULATOR",
+            phone_number_id="phone-1",
+            purge_tags=purge,
+            tags={"Keep": "updated"},
+            wait=True,
+        ),
+        check_mode=check,
+    )
+    with (
+        patch.object(plugin, "get_phone_number", return_value=current),
+        patch.object(plugin, "phone_number_tags", return_value={"Keep": "old", "Extra": "preserved"}),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleExit) as raised,
+    ):
+        run_ensure_present(client, module)
 
-            values = raised.value.values
-            assert values["changed"]
-            assert values["phone_number"]["phone_number_id"] == "phone-1"
-            expected = {"Keep": "updated", "Name": "sms"}
-            if not purge:
-                expected["Extra"] = "preserved"
+    values = raised.value.values
+    assert values["changed"]
+    assert values["phone_number"]["phone_number_id"] == "phone-1"
+    expected = {"Keep": "updated", "Name": "sms"}
+    if not purge:
+        expected["Extra"] = "preserved"
 
-            assert values["phone_number"]["tags"] == expected
-            assert client.tag_resource.call_count == (0 if check else 1)
-            assert client.untag_resource.call_count == (1 if purge and not check else 0)
-            client.request_phone_number.assert_not_called()
-            client.release_phone_number.assert_not_called()
+    assert values["phone_number"]["tags"] == expected
+    assert client.tag_resource.call_count == (0 if check else 1)
+    assert client.untag_resource.call_count == (1 if purge and not check else 0)
+    client.request_phone_number.assert_not_called()
+    client.release_phone_number.assert_not_called()
 
 
 def phone_number_params(**overrides):

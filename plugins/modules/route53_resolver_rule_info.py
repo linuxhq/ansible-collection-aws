@@ -219,17 +219,17 @@ def main():
     )
     client = module.client("route53resolver", retry_decorator=AWSRetry.jittered_backoff())
 
-    require_client_methods(
-        module,
-        client,
-        "Route53 Resolver",
-        {"list_resolver_rules": ("Filters", "NextToken")},
-    )
-
     filters = module.params["filters"]
     request = {}
     if filters:
         request["Filters"] = ansible_dict_to_string_filter_list(filters)
+
+    require_client_methods(
+        module,
+        client,
+        "Route53 Resolver",
+        {"list_resolver_rules": ("NextToken", *request)},
+    )
 
     resolver_rules = query_list(
         module,
@@ -243,20 +243,21 @@ def main():
     if not resolver_rules:
         associations = []
     else:
-        require_client_methods(
-            module,
-            client,
-            "Route53 Resolver",
-            {
-                "list_resolver_rule_associations": ("Filters", "NextToken"),
-                "list_tags_for_resource": ("NextToken", "ResourceArn"),
-            },
-        )
         association_request = {}
         if filters:
             association_request["Filters"] = ansible_dict_to_boto3_filter_list(
                 {"ResolverRuleId": [rule["Id"] for rule in resolver_rules]}
             )
+
+        require_client_methods(
+            module,
+            client,
+            "Route53 Resolver",
+            {
+                "list_resolver_rule_associations": ("NextToken", *association_request),
+                "list_tags_for_resource": ("NextToken", "ResourceArn"),
+            },
+        )
 
         associations = query_list(
             module,

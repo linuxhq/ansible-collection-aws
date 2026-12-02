@@ -1,0 +1,13 @@
+---
+bugfixes:
+  - notifications_contacts_info - use a well-formed contact ARN in the example; the previous example ARN made
+    ``GetEmailContact`` fail with ``ValidationException``. Document that only a well-formed ARN that does not exist
+    results in an empty list.
+trivial:
+  - ec2_flow_log - test for reserved ``aws:`` tag keys with the shared tag helper.
+  - global_accelerator - rely on ``DescribeAccelerator`` and ``UpdateAccelerator`` always returning ``IpSets``, and
+    on endpoint group responses always returning ``EndpointDescriptions`` with an ``EndpointId`` for each endpoint.
+  - route53_resolver_info, route53_resolver_rule_info - check SDK support for ``Filters`` only when it is sent.
+  - service_quota, pinpoint_sms_voice_phone_pool - list quota change history and notify configurations with the
+    shared paginated listing helper.
+  - Merge or remove duplicate unit tests and build test parameters with existing helpers.

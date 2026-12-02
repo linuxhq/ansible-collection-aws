@@ -407,9 +407,6 @@ try:
 except ImportError:
     pass
 
-from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
-    paginated_query_with_retries,
-)
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
@@ -419,6 +416,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
 )
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
+    query_list,
     require_client_methods,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.service_quotas import (
@@ -493,16 +491,14 @@ def main():
     pending_requests = []
 
     for status in ("CASE_OPENED", "PENDING"):
-        try:
-            response = paginated_query_with_retries(
-                client,
-                "list_requested_service_quota_change_history_by_quota",
-                **dict(history_request, Status=status),
-            )
-        except (BotoCoreError, ClientError) as e:
-            module.fail_json_aws(e, msg=f"Unable to list AWS service quota change history for {identifier}")
-
-        requests = response.get("RequestedQuotas", [])
+        requests = query_list(
+            module,
+            client,
+            "list_requested_service_quota_change_history_by_quota",
+            "RequestedQuotas",
+            f"Unable to list AWS service quota change history for {identifier}",
+            **dict(history_request, Status=status),
+        )
         if context_id:
             # Resource-level history covers every resource, so keep only this context.
             requests = [
