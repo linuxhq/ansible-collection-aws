@@ -883,7 +883,7 @@ def ensure_present(client, module, tags):
                 current["PhoneNumberArn"],
                 tags_to_set,
                 tag_keys_to_unset,
-                "phone number",
+                "Pinpoint SMS Voice V2 phone number",
                 changed=bool(updates),
             )
 

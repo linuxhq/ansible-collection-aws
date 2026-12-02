@@ -576,8 +576,7 @@ def desired_route_matches(route, desired):
         return route.get("State") == "blackhole"
 
     return any(
-        attachment.get("TransitGatewayAttachmentId")
-        and attachment.get("TransitGatewayAttachmentId") == desired.get("transit_gateway_attachment_id")
+        attachment.get("TransitGatewayAttachmentId") == desired["transit_gateway_attachment_id"]
         for attachment in route.get("TransitGatewayAttachments", [])
     )
 

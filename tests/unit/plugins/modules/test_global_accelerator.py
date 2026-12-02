@@ -18,6 +18,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_module_contract,
     assert_module_rejects,
+    failing_query,
     model_client,
 )
 
@@ -3978,9 +3979,6 @@ def test_tag_failure_reports_whether_listeners_were_changed(listeners_changed):
 
 @pytest.mark.parametrize("mutated", [True, False])
 def test_endpoint_group_listing_failure_reports_earlier_changes(mutated):
-    def failing_query(module, client, method_name, result_key, error_msg, changed=False, **kwargs):
-        module.fail_json(changed=changed, msg=error_msg)
-
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "query_list", side_effect=failing_query),

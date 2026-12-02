@@ -598,8 +598,10 @@ def ensure_absent(client, module):
         if current["DeletionProtectionEnabled"]:
             require_no_notify_configurations(client, module, current)
 
-        # A real run returns the DeletePool response, which reports DELETING and does not model DeletionProtectionEnabled.
-        response = {key: value for key, value in current.items() if key != "DeletionProtectionEnabled"}
+        # A real run returns the DeletePool response, which reports DELETING, and botocore drops the members its model
+        # lacks, so keep only the described fields that response models.
+        deleted_fields = client.meta.service_model.shape_for("DeletePoolResult").members
+        response = {key: value for key, value in current.items() if key in deleted_fields}
         response["Status"] = "DELETING"
 
     if changed and not module.check_mode:

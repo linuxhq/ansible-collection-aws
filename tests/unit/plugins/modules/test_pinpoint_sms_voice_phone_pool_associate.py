@@ -10,6 +10,8 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    assert_module_rejects,
+    model_mock_client,
 )
 
 
@@ -319,7 +321,7 @@ def test_sender_id_association_is_found_without_letter_case(origination_identity
         "OriginationIdentityArn": "arn:aws:sms-voice:us-east-1:123456789012:phone-number/phone-1",
         "PhoneNumber": "+12065550100",
     }
-    client = Mock()
+    client = model_mock_client("pinpoint-sms-voice-v2")
     client.disassociate_origination_identity.return_value = dict(listed, PoolArn="arn:pool-1", PoolId="pool-1")
     module = FakeModule(
         associate_params(iso_country_code="DE", origination_identity=origination_identity, state=state),
@@ -427,14 +429,9 @@ def test_absent_does_not_return_association_that_disappeared():
 
 
 def test_rejects_lowercase_country_code():
-    module = FakeModule({"iso_country_code": "us", "state": "present"})
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.main()
-
-    assert "uppercase" in raised.value.values["msg"]
+    assert_module_rejects(
+        plugin, {"iso_country_code": "us", "state": "present"}, "iso_country_code must be exactly two uppercase letters"
+    )
 
 
 def associate_params(**overrides):
@@ -698,7 +695,7 @@ def test_absent_reports_no_change_for_sole_identity_of_a_deleting_pool(
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize("other", [PHONE_2, SENDER_1], ids=["phone-number", "sender-id"])
 def test_absent_disassociates_a_phone_number_that_is_not_the_last_without_describing_the_pool(other, check_mode):
-    client = Mock()
+    client = model_mock_client("pinpoint-sms-voice-v2")
     client.disassociate_origination_identity.return_value = {"OriginationIdentity": "phone-1", "PoolId": "pool-1"}
     with (
         patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, other])),
@@ -933,7 +930,7 @@ def test_absent_check_mode_predicts_the_disassociate_response(phone_number, iso_
     }
     results = {}
     for check_mode in (False, True):
-        client = Mock()
+        client = model_mock_client("pinpoint-sms-voice-v2")
         client.disassociate_origination_identity.return_value = dict(disassociated)
         module = absent_params(check_mode=check_mode)
         module.params["iso_country_code"] = iso_country_code
@@ -1019,7 +1016,7 @@ def test_absent_without_a_country_requires_botocore_1_42_80_before_disassociatin
     origination_identity, iso_country_code, required, check_mode
 ):
     # A phone number is disassociated with the country AWS lists for it, so only other identities go without one.
-    client = Mock()
+    client = model_mock_client("pinpoint-sms-voice-v2")
     client.disassociate_origination_identity.return_value = {
         "OriginationIdentity": origination_identity,
         "PoolId": "pool-1",

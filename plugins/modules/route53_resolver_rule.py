@@ -202,7 +202,7 @@ resolver_rule:
       type: str
     name:
       description: The rule name.
-      returned: when configured
+      returned: always
       type: str
     owner_id:
       description: The account that owns the rule.

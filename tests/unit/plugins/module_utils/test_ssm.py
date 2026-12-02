@@ -56,16 +56,12 @@ def test_list_ssm_tags_returns_none_for_a_missing_resource_when_allowed():
     )
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_list_ssm_tags_fails_for_a_missing_resource_by_default(changed):
+def test_list_ssm_tags_fails_for_a_missing_resource_by_default():
     client = Mock(list_tags_for_resource=Mock(side_effect=MISSING))
     with pytest.raises(ModuleFail) as raised:
-        list_ssm_tags(FakeModule({}), client, "Document", "example", "AWS Systems Manager document", changed=changed)
+        list_ssm_tags(FakeModule({}), client, "Document", "example", "AWS Systems Manager document")
 
-    assert raised.value.values == {
-        "changed": changed,
-        "msg": "Unable to list tags for AWS Systems Manager document example",
-    }
+    assert raised.value.values == {"msg": "Unable to list tags for AWS Systems Manager document example"}
 
 
 def test_ssm_filter_list_groups_string_values_per_filter():

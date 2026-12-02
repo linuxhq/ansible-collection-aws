@@ -56,11 +56,8 @@ def normalize_association(association):
     )
 
 
-def list_ssm_tags(module, client, resource_type, resource_id, description, changed=False, missing_ok=False):
-    """Return an SSM resource's tag list, or None when missing_ok is set and the resource no longer exists.
-
-    changed reports whether the resource was already modified, for failure results.
-    """
+def list_ssm_tags(module, client, resource_type, resource_id, description, missing_ok=False):
+    """Return an SSM resource's tag list, or None when missing_ok is set and the resource no longer exists."""
     try:
         response = client.list_tags_for_resource(
             ResourceType=resource_type,
@@ -71,9 +68,9 @@ def list_ssm_tags(module, client, resource_type, resource_id, description, chang
         if missing_ok:
             return None
 
-        module.fail_json_aws(e, changed=changed, msg=f"Unable to list tags for {description} {resource_id}")
+        module.fail_json_aws(e, msg=f"Unable to list tags for {description} {resource_id}")
     except (BotoCoreError, ClientError) as e:
-        module.fail_json_aws(e, changed=changed, msg=f"Unable to list tags for {description} {resource_id}")
+        module.fail_json_aws(e, msg=f"Unable to list tags for {description} {resource_id}")
 
     return response.get("TagList", [])
 

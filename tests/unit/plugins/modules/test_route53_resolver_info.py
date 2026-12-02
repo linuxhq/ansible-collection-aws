@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-import yaml
 from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver_info as plugin
@@ -87,7 +86,7 @@ def test_endpoints_are_enriched_with_ip_addresses_and_tags():
 
 
 def test_unnamed_endpoint_result_omits_name_as_documented():
-    returned = yaml.safe_load(plugin.RETURN)["resolver_endpoints"]["contains"]["name"]["returned"]
+    returned = documented_returns(plugin)["resolver_endpoints"]["contains"]["name"]["returned"]
     assert returned != "always"
 
     module = FakeModule({"filters": None}, client=Mock())

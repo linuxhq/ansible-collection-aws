@@ -1,6 +1,5 @@
 from unittest.mock import Mock, patch
 
-import boto3
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from botocore.session import get_session
@@ -15,6 +14,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_module_contract,
     documented_returns,
+    model_client,
 )
 
 NOT_FOUND_CODES = ("AWS.SimpleQueueService.NonExistentQueue", "QueueDoesNotExist")
@@ -191,7 +191,7 @@ def test_missing_queue_with_owner_does_not_look_up_the_caller():
 
 
 def test_sqs_pagination_supplies_page_size():
-    client = boto3.client("sqs", region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
+    client = model_client("sqs")
     module = FakeModule(params(), client=client)
     with Stubber(client) as stubber:
         queue_urls = [f"https://sqs.us-east-1.amazonaws.com/123456789012/queue-{index}" for index in range(1001)]

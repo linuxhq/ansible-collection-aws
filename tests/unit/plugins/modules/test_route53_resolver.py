@@ -20,9 +20,13 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     assert_module_rejects,
+    budget_configs,
     documented_returns,
+    failing_query,
+    failing_waiter,
     model_client,
     model_mock_client,
+    waiter_configs,
 )
 
 
@@ -1549,10 +1553,6 @@ def test_update_reuses_tags_read_at_the_start(tags):
     client.untag_resource.assert_not_called()
 
 
-def failing_waiter(module, waiter, error_msg, changed=False, **kwargs):
-    module.fail_json(changed=changed, msg=error_msg)
-
-
 def endpoint_with_failed_address():
     return existing_endpoint(
         IpAddresses=[
@@ -1981,10 +1981,6 @@ def test_tag_failure_reports_whether_the_endpoint_was_updated(protocols, changed
     assert client.update_resolver_endpoint.called is changed
 
 
-def failing_query(module, client, method_name, result_key, error_msg, changed=False, **kwargs):
-    module.fail_json(changed=changed, msg=error_msg)
-
-
 def test_address_listing_failure_after_create_reports_changed():
     client = Mock(create_resolver_endpoint=Mock(return_value={"ResolverEndpoint": existing_endpoint()}))
     with (
@@ -2042,60 +2038,6 @@ def test_resulting_tag_limit_fails_before_updating_the_endpoint(check_mode):
     wait.assert_not_called()
     client.update_resolver_endpoint.assert_not_called()
     client.tag_resource.assert_not_called()
-
-
-def waiter_configs(waiter):
-    """Return the WaiterConfig that reached each wait, for comparing with the expected remaining budgets."""
-    return [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list]
-
-
-def budget_configs(*timeouts):
-    return [wait_utils.custom_waiter_config(timeout, default_pause=5) for timeout in timeouts]
-
-
-def sdk_error():
-    return plugin.ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
-
-
-def test_waits_after_a_re_run_share_one_wait_timeout_budget():
-    waiter = Mock()
-    waiter.wait.side_effect = [None, sdk_error()]
-    with (
-        patch.object(
-            plugin,
-            "get_resolver_endpoint_by_name",
-            return_value={"Id": "rslvr-1", "Name": "main", "Status": "DELETING"},
-        ),
-        patch.object(plugin, "get_resolver_endpoint", return_value=None),
-        patch.object(plugin, "custom_waiter", return_value=waiter),
-        patch.object(wait_utils.time, "monotonic", side_effect=[100, 100, 700]),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.ensure_present(Mock(), FakeModule(endpoint_params(wait_timeout=1800)))
-
-    assert waiter_configs(waiter) == budget_configs(1800, 1200)
-
-
-def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():
-    waiter = Mock()
-    with (
-        patch.object(
-            plugin,
-            "get_resolver_endpoint_by_name",
-            return_value={"Id": "rslvr-1", "Name": "main", "Status": "DELETING"},
-        ),
-        patch.object(plugin, "get_resolver_endpoint", return_value=None),
-        patch.object(plugin, "custom_waiter", return_value=waiter),
-        patch.object(wait_utils.time, "monotonic", side_effect=[100, 100, 1901]),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_present(Mock(), FakeModule(endpoint_params(wait_timeout=1800)))
-
-    waiter.wait.assert_called_once()
-    assert raised.value.values == {
-        "changed": False,
-        "msg": "Unable to wait for AWS Route53 Resolver endpoint main to become deleted",
-    }
 
 
 def test_ip_address_changes_wait_only_for_the_remaining_budget():

@@ -163,7 +163,7 @@ accelerators:
       type: str
     status:
       description: The accelerator deployment status.
-      returned: when returned by AWS
+      returned: always
       type: str
       sample: DEPLOYED
     tags:

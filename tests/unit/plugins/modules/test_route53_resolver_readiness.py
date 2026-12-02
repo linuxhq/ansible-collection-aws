@@ -5,10 +5,25 @@ from unittest.mock import ANY, Mock, patch
 
 import pytest
 
+from ansible_collections.linuxhq.aws.plugins.module_utils import wait as wait_utils
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver as endpoint
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver_rule as rule
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver_rule_associate as association
-from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import FakeModule, ModuleExit
+from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
+    FakeModule,
+    ModuleExit,
+    ModuleFail,
+    budget_configs,
+    sdk_error,
+    waiter_configs,
+)
+
+# The resource described in wait failures, and the read by ID that finds an awaited deletion done, if any.
+DELETING_CASES = {
+    "endpoint": ("AWS Route53 Resolver endpoint", "get_resolver_endpoint"),
+    "rule": ("AWS Route53 Resolver rule", "get_resolver_rule"),
+    "association": ("AWS Route53 Resolver rule association", None),
+}
 
 
 def in_progress_case(kind, **overrides):
@@ -151,3 +166,38 @@ def test_in_progress_resource_with_a_tag_change_returns_the_settled_status(kind,
             wait.assert_called_once_with(client, module, current["Id"], "complete", allow_failed=True, deadline=ANY)
 
         client.tag_resource.assert_called_once()
+
+
+def run_deleting_case(kind, waiter, monotonic):
+    """Run ensure_present while the named resource is deleting, and return the failure result."""
+    plugin, params, current, lookup = in_progress_case(kind, name="main", wait_timeout=1800)[:4]
+    read_by_id = DELETING_CASES[kind][1]
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(plugin, lookup, return_value=dict(current, Name="main", Status="DELETING")))
+        if read_by_id:
+            stack.enter_context(patch.object(plugin, read_by_id, return_value=None))
+
+        stack.enter_context(patch.object(plugin, "custom_waiter", return_value=waiter))
+        stack.enter_context(patch.object(wait_utils.time, "monotonic", side_effect=monotonic))
+        raised = stack.enter_context(pytest.raises(ModuleFail))
+        plugin.ensure_present(Mock(), FakeModule(params))
+
+    return raised.value.values
+
+
+@pytest.mark.parametrize("kind", ["endpoint", "rule", "association"])
+def test_waits_after_a_re_run_share_one_wait_timeout_budget(kind):
+    waiter = Mock()
+    waiter.wait.side_effect = [None, sdk_error()]
+    run_deleting_case(kind, waiter, [100, 100, 700])
+
+    assert waiter_configs(waiter) == budget_configs(1800, 1200)
+
+
+@pytest.mark.parametrize("kind", ["endpoint", "rule", "association"])
+def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message(kind):
+    waiter = Mock()
+    values = run_deleting_case(kind, waiter, [100, 100, 1901])
+
+    waiter.wait.assert_called_once()
+    assert values == {"changed": False, "msg": f"Unable to wait for {DELETING_CASES[kind][0]} main to become deleted"}

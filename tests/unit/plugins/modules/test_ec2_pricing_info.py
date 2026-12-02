@@ -103,10 +103,10 @@ def test_product_terms_use_snake_case_fields_and_keep_codes():
     )
 
 
-def test_non_term_match_filter_types_are_sent_without_botocore_gate():
-    module = Mock(
-        params=params(filters=[{"field": "instanceType", "type": "EQUALS", "value": "t3"}]),
-        client=Mock(return_value=Mock()),
+def test_non_default_filter_types_are_forwarded():
+    module = FakeModule(
+        params(filters=[{"field": "instanceType", "type": "EQUALS", "value": "t3"}]),
+        client=Mock(),
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -114,10 +114,10 @@ def test_non_term_match_filter_types_are_sent_without_botocore_gate():
         patch.object(
             plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
         ) as query,
+        pytest.raises(ModuleExit),
     ):
         plugin.main()
 
-    module.require_botocore_at_least.assert_not_called()
     assert query.call_args.kwargs["Filters"] == [{"Field": "instanceType", "Type": "EQUALS", "Value": "t3"}]
 
 

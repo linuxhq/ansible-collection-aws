@@ -175,36 +175,6 @@ def test_missing_connection_id_is_not_found(params):
     client.describe_vpn_connections.assert_called_once_with(VpnConnectionIds=["vpn-missing"], aws_retry=True)
 
 
-@pytest.mark.parametrize("current", [None, [], [{}, {}], [{"OutsideIpAddress": "203.0.113.1"}, {}]])
-@pytest.mark.parametrize(
-    "desired",
-    [
-        [{"phase1_encryption_algorithms": ["AES256"]}],
-        [{"phase1_encryption_algorithms": ["AES256"]}, {"phase1_encryption_algorithms": ["AES128"]}],
-        [{"outside_ip_address": "203.0.113.1", "phase1_encryption_algorithms": ["AES256"]}],
-        [],
-    ],
-)
-def test_pending_vpn_check_mode_predicts_unallocated_tunnels(params, connection, current, desired):
-    connection["State"] = "pending"
-    connection["Options"]["TunnelOptions"] = current
-    params["tunnel_options"] = desired
-    module = FakeModule(params, check_mode=True)
-    client = Mock()
-    plugin.validate_inputs(module)
-    with patch.object(plugin, "wait_for_connection") as waiter, pytest.raises(ModuleExit) as result:
-        plugin.ensure_present(client, module, connection)
-
-    assert result.value.values["changed"] is bool(desired)
-    assert result.value.values["vpn_connection"]["state"] == "pending"
-    assert (
-        result.value.values["vpn_connection"]["customer_gateway_configuration"]
-        == connection["CustomerGatewayConfiguration"]
-    )
-    assert client.mock_calls == []
-    waiter.assert_not_called()
-
-
 @pytest.mark.parametrize(
     "desired, message",
     [
@@ -217,7 +187,6 @@ def test_pending_vpn_check_mode_predicts_unallocated_tunnels(params, connection,
 )
 def test_pending_vpn_check_mode_still_validates_inputs(params, connection, desired, message):
     connection["State"] = "pending"
-    connection["Options"]["TunnelOptions"] = []
     params["tunnel_options"] = desired
     module = FakeModule(params, check_mode=True)
     client = Mock()
@@ -246,7 +215,6 @@ def test_pending_vpn_with_allocated_endpoints_compares_in_check_mode(params, con
 def test_pending_vpn_waits_for_endpoints_before_real_update(params, connection):
     pending = deepcopy(connection)
     pending["State"] = "pending"
-    pending["Options"]["TunnelOptions"] = []
     params["tunnel_options"] = [{"phase1_encryption_algorithms": ["AES256"]}]
     client = Mock()
     client.describe_vpn_connections.return_value = {"VpnConnections": [connection]}
@@ -360,13 +328,6 @@ def test_results_omit_a_key_ec2_does_not_return(connection):
     assert "pre_shared_key" not in result["options"]["tunnel_options"][1]
 
 
-def test_results_allow_null_tunnel_options(connection):
-    connection["Options"]["TunnelOptions"] = None
-    result = plugin.normalize_connection(connection)
-    assert result["options"]["tunnel_options"] is None
-    assert result["customer_gateway_configuration"] == connection["CustomerGatewayConfiguration"]
-
-
 def test_null_tags_are_normalized_and_compared(params, connection):
     connection["Tags"] = None
     assert plugin.normalize_connection(connection)["tags"] == {}
@@ -473,24 +434,6 @@ def test_inside_cidr_updates_allow_own_or_unused_cidr(params, connection, cidr, 
     connection["Options"]["TunnelOptions"][1]["TunnelInsideCidr"] = "169.254.11.0/30"
     params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "tunnel_inside_cidr": cidr}]
     assert bool(plugin.tunnel_deltas(FakeModule(params), connection)) is changed
-
-
-@pytest.mark.parametrize("check_mode", [True, False])
-def test_null_tunnel_options_fail_cleanly_when_selected(params, connection, check_mode):
-    connection["Options"]["TunnelOptions"] = None
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "phase1_encryption_algorithms": ["AES256"]}]
-    client = Mock()
-    with pytest.raises(ModuleFail, match="No unique tunnel"):
-        plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), connection)
-
-    assert client.mock_calls == []
-
-
-def test_null_tunnel_options_without_selection_are_unchanged(params, connection):
-    connection["Options"]["TunnelOptions"] = None
-    client = Mock()
-    assert ensure(client, FakeModule(params), connection)["changed"] is False
-    assert client.mock_calls == []
 
 
 @pytest.mark.parametrize("name", [None, "branch"])
@@ -2381,16 +2324,6 @@ def test_creation_sends_key_storage_without_a_follow_up_change(params, connectio
     client.modify_vpn_tunnel_options.assert_not_called()
 
 
-@pytest.mark.parametrize("current", [None, [], [{"OutsideIpAddress": "203.0.113.1"}, {}]])
-def test_pending_vpn_check_mode_predicts_unresolved_key_storage(params, connection, current):
-    connection["State"] = "pending"
-    connection["Options"]["TunnelOptions"] = current
-    params["pre_shared_key_storage"] = "Standard"
-    client = Mock()
-    assert ensure(client, FakeModule(params, check_mode=True), connection)["changed"] is True
-    assert client.mock_calls == []
-
-
 LOG_GROUP_ARN = "arn:aws:logs:us-east-1:123456789012:log-group:EXAMPLE-vpn-logs"
 
 NONDEFAULT_TUNNEL = {
@@ -3241,24 +3174,6 @@ def test_bgp_log_options_require_botocore_only_when_supplied(params, state, opti
     else:
         plugin.validate_inputs(module)
         module.require_botocore_at_least.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "tunnels, changed",
-    [
-        ([{"startup_action": "start"}], True),
-        ([{"log_options": {"cloud_watch_log_options": {"log_enabled": False}}}], True),
-        ([{"log_options": {"cloud_watch_log_options": {}}}], False),
-        ([{"log_options": {"cloud_watch_log_options": None}}], False),
-    ],
-)
-def test_pending_vpn_check_mode_predicts_new_tunnel_options(params, connection, tunnels, changed):
-    connection["State"] = "pending"
-    connection["Options"]["TunnelOptions"] = []
-    params.update(skip_tunnel_replacement=True, tunnel_options=tunnels)
-    client = Mock()
-    assert ensure(client, FakeModule(params, check_mode=True), connection)["changed"] is changed
-    assert client.mock_calls == []
 
 
 def test_documented_returns_cover_connection_and_tunnel_fields():

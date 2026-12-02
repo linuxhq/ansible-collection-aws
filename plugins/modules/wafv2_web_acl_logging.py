@@ -320,7 +320,7 @@ def get_logging_configuration(client, module):
             msg=f"Unable to get AWS WAFv2 logging configuration for {resource_arn}",
         )
 
-    return response.get("LoggingConfiguration")
+    return response["LoggingConfiguration"]
 
 
 def main():
