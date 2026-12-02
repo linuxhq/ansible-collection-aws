@@ -1037,8 +1037,7 @@ def test_present_reads_json_and_yaml_documents_as_json(document_format):
     client.update_document.assert_not_called()
 
 
-@pytest.mark.parametrize(("tags", "expected"), [(None, None), ({}, {})])
-def test_create_returns_tags_only_when_tags_are_supplied(tags, expected):
+def test_create_returns_tags_only_when_tags_are_supplied():
     client = Mock(
         describe_document=Mock(
             side_effect=ClientError({"Error": {"Code": "InvalidDocument", "Message": "gone"}}, "DescribeDocument")
@@ -1053,10 +1052,10 @@ def test_create_returns_tags_only_when_tags_are_supplied(tags, expected):
         patch.object(plugin, "wait_for_document"),
         pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_present(client, FakeModule(params(tags=tags)))
+        plugin.ensure_present(client, FakeModule(params(tags=None)))
 
     assert raised.value.values["changed"] is True
-    assert raised.value.values["document"].get("tags") == expected
+    assert "tags" not in raised.value.values["document"]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

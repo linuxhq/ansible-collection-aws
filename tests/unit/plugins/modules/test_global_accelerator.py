@@ -1051,8 +1051,12 @@ def multi_range_desired(*ranges):
             ),
             [((10 * index + 1, 10 * index + 3),) for index in range(1, 39)] + [((1, 1), (3, 3)), ((2, 2), (4, 4))],
         ),
+        # Each entry shares a port with both listeners, so every pairing needs a port the other listener still holds;
+        # listener ARNs end in random IDs, so both ARN orders occur.
+        ({"arn:a": (80, 81), "arn:b": (82, 83)}, [((81, 82),), ((80, 80), (83, 83))]),
+        ({"arn:b": (80, 81), "arn:a": (82, 83)}, [((81, 82),), ((80, 80), (83, 83))]),
     ],
-    ids=["shared-ports", "retry", "many-moves"],
+    ids=["shared-ports", "retry", "many-moves", "both-listeners", "both-listeners-reversed"],
 )
 def test_circular_overlap_pairings_fail_before_any_write(ports_by_arn, entries, check_mode):
     current = listed_listeners(ports_by_arn)
@@ -3208,33 +3212,6 @@ def test_listener_writes_are_checked_for_every_possible_change(listeners, purge_
         require.assert_not_called()
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("arns", [("arn:a", "arn:b"), ("arn:b", "arn:a")])
-def test_circular_listener_dependencies_fail_before_mutation(check_mode, arns):
-    # Each entry shares a port with both listeners, so every pairing needs a port the other listener still holds.
-    current = listed_listeners({arns[0]: (80, 81), arns[1]: (82, 83)})
-    split = dict(
-        review_desired(80, 80), port_ranges=[{"from_port": 80, "to_port": 80}, {"from_port": 83, "to_port": 83}]
-    )
-    desired = [review_desired(81, 82), split]
-    module = FakeModule(
-        {"listeners": desired, "purge_endpoint_groups": True, "purge_listeners": True}, check_mode=check_mode
-    )
-    client = Mock()
-    with (
-        patch.object(plugin, "get_listeners", return_value=current),
-        patch.object(plugin, "get_endpoint_groups", return_value=[]),
-        patch.object(plugin, "delete_listener") as delete,
-        pytest.raises(ModuleFail, match="circular port dependencies") as raised,
-    ):
-        plugin.ensure_listeners(client, module, "arn:accelerator")
-
-    assert raised.value.values["changed"] is False
-    delete.assert_not_called()
-    client.update_listener.assert_not_called()
-    client.create_listener.assert_not_called()
-
-
 @pytest.mark.parametrize("wait, check_mode", [(True, False), (False, False), (True, True), (False, True)])
 def test_unchanged_accelerator_waits_for_requested_readiness(wait, check_mode):
     module = FakeModule(
@@ -4008,6 +3985,7 @@ def tag_limit_case(check_mode, current_tags, tags):
         "AcceleratorArn": "arn:accelerator",
         "Enabled": True,
         "IpAddressType": "IPV4",
+        "IpSets": [{"IpAddressFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}],
         "Name": "example",
         "Status": "DEPLOYED",
     }
@@ -4154,7 +4132,7 @@ def test_sequential_waits_share_one_wait_timeout_budget():
     result, waiter = run_recheck_and_update_waits([100, 100, 400], [None, None])
 
     assert isinstance(result, ModuleExit)
-    assert [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list] == [
+    assert utils.waiter_configs(waiter) == [
         wait_utils.custom_waiter_config(timeout, default_pause=10) for timeout in (600, 300)
     ]
 

@@ -3,6 +3,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 from botocore.exceptions import ClientError
 
+from ansible_collections.linuxhq.aws.plugins.module_utils import sdk
 from ansible_collections.linuxhq.aws.plugins.modules import service_quota as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
@@ -28,7 +29,7 @@ def run(module, history=None):
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require_client_methods,
         patch.object(
-            plugin,
+            sdk,
             "paginated_query_with_retries",
             side_effect=history or [{"RequestedQuotas": []}, {"RequestedQuotas": []}],
         ) as query,

@@ -3,7 +3,7 @@ from unittest.mock import Mock, call, patch
 
 import pytest
 
-from ansible_collections.linuxhq.aws.plugins.module_utils import pinpoint_sms_voice
+from ansible_collections.linuxhq.aws.plugins.module_utils import pinpoint_sms_voice, sdk
 from ansible_collections.linuxhq.aws.plugins.modules import pinpoint_sms_voice_phone_pool as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
@@ -39,24 +39,7 @@ def test_documented_returns_cover_the_sdk_shape(shape_name):
 
 def test_optional_create_parameters_are_not_gated_when_omitted():
     client = Mock()
-    module = FakeModule(
-        {
-            "client_token": None,
-            "deletion_protection_enabled": None,
-            "iso_country_code": None,
-            "message_type": "TRANSACTIONAL",
-            "name": "main",
-            "origination_identity": "sender-1",
-            "pool_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-            "wait_delay": 5,
-            "wait_timeout": 300,
-        },
-        client=client,
-    )
+    module = FakeModule(main_params(iso_country_code=None, origination_identity="sender-1"), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
@@ -370,19 +353,7 @@ SENDER_ORIGINATION = {
 
 def create_params(origination_identity, check_mode=False, iso_country_code=None):
     return FakeModule(
-        {
-            "client_token": None,
-            "deletion_protection_enabled": None,
-            "iso_country_code": iso_country_code,
-            "message_type": "TRANSACTIONAL",
-            "name": "second",
-            "origination_identity": origination_identity,
-            "pool_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        },
+        main_params(iso_country_code=iso_country_code, name="second", origination_identity=origination_identity),
         check_mode=check_mode,
     )
 
@@ -482,18 +453,7 @@ def test_identity_in_another_country_pool_does_not_conflict():
 def test_check_mode_projects_new_pool_identity_and_name_tag():
     client = Mock()
     module = FakeModule(
-        {
-            "deletion_protection_enabled": True,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "primary",
-            "origination_identity": "phone-1",
-            "pool_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": {"Environment": "test"},
-            "wait": False,
-        },
+        main_params(deletion_protection_enabled=True, name="primary", tags={"Environment": "test"}),
         check_mode=True,
     )
     with (
@@ -575,18 +535,7 @@ def test_check_mode_preserves_existing_empty_pool_identities():
         "Tags": [{"Key": "Name", "Value": "primary"}],
     }
     module = FakeModule(
-        {
-            "deletion_protection_enabled": True,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "primary",
-            "origination_identity": "phone-1",
-            "pool_id": "pool-1",
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        },
+        main_params(deletion_protection_enabled=True, name="primary", pool_id="pool-1"),
         check_mode=True,
     )
     with (
@@ -605,21 +554,7 @@ def test_no_wait_creation_uses_create_result_without_retagging():
         "PoolId": "pool-1",
         "Status": "CREATING",
     }
-    module = FakeModule(
-        {
-            "client_token": None,
-            "deletion_protection_enabled": False,
-            "iso_country_code": "US",
-            "message_type": "TRANSACTIONAL",
-            "name": "primary",
-            "origination_identity": "phone-1",
-            "pool_id": None,
-            "purge_tags": True,
-            "state": "present",
-            "tags": {"Environment": "test"},
-            "wait": False,
-        }
-    )
+    module = FakeModule(main_params(deletion_protection_enabled=False, name="primary", tags={"Environment": "test"}))
     with (
         patch.object(plugin, "find_pool", return_value=None),
         patch.object(plugin, "get_pool_by_id") as get_pool_by_id,
@@ -1032,20 +967,15 @@ def test_get_pool_by_id_adds_details_to_the_described_pool():
 def test_present_reports_a_deleting_pool_id_as_missing(wait):
     client = Mock()
     module = FakeModule(
-        {
-            "deletion_protection_enabled": None,
-            "iso_country_code": None,
-            "message_type": "TRANSACTIONAL",
-            "name": "primary",
-            "origination_identity": None,
-            "pool_id": "pool-1",
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": wait,
-            "wait_delay": 1,
-            "wait_timeout": 60,
-        }
+        main_params(
+            iso_country_code=None,
+            name="primary",
+            origination_identity=None,
+            pool_id="pool-1",
+            wait=wait,
+            wait_delay=1,
+            wait_timeout=60,
+        )
     )
     with (
         patch.object(plugin, "describe_pools", return_value=[{"PoolId": "pool-1", "Status": "DELETING"}]),
@@ -1062,20 +992,7 @@ def test_present_reports_a_deleting_pool_id_as_missing(wait):
 
 def test_explicit_pool_id_does_not_require_origination_identity():
     client = Mock()
-    module = FakeModule(
-        {
-            "deletion_protection_enabled": None,
-            "iso_country_code": None,
-            "message_type": "TRANSACTIONAL",
-            "name": "primary",
-            "origination_identity": None,
-            "pool_id": "pool-1",
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-        }
-    )
+    module = FakeModule(main_params(iso_country_code=None, name="primary", origination_identity=None, pool_id="pool-1"))
     current = {
         "MessageType": "TRANSACTIONAL",
         "PoolId": "pool-1",
@@ -1213,24 +1130,7 @@ def test_delete_failure_without_earlier_changes_reports_unchanged():
 
 def test_pool_id_search_paths_gate_describe_by_pool_ids():
     client = Mock()
-    module = FakeModule(
-        {
-            "client_token": None,
-            "deletion_protection_enabled": None,
-            "iso_country_code": None,
-            "message_type": "TRANSACTIONAL",
-            "name": "main",
-            "origination_identity": None,
-            "pool_id": "pool-1",
-            "purge_tags": True,
-            "state": "present",
-            "tags": None,
-            "wait": False,
-            "wait_delay": 5,
-            "wait_timeout": 300,
-        },
-        client=client,
-    )
+    module = FakeModule(main_params(iso_country_code=None, origination_identity=None, pool_id="pool-1"), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
@@ -1743,7 +1643,7 @@ def test_absent_fails_before_disabling_protection_of_a_pool_that_notify_configur
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
         patch.object(
-            plugin, "paginated_query_with_retries", return_value={"NotifyConfigurations": configurations}
+            sdk, "paginated_query_with_retries", return_value={"NotifyConfigurations": configurations}
         ) as query,
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1772,7 +1672,7 @@ def test_absent_deletes_a_protected_pool_without_notify_configurations(supported
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"NotifyConfigurations": []}) as query,
+        patch.object(sdk, "paginated_query_with_retries", return_value={"NotifyConfigurations": []}) as query,
         patch.object(plugin, "wait_for_pool_active", return_value=active_pool(DeletionProtectionEnabled=False)),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1793,7 +1693,7 @@ def test_absent_leaves_the_notify_configuration_conflict_of_an_unprotected_pool_
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=False)]),
         patch.object(
-            plugin,
+            sdk,
             "paginated_query_with_retries",
             return_value={"NotifyConfigurations": [{"NotifyConfigurationId": "notify-1", "PoolId": "pool-1"}]},
         ) as query,
@@ -1816,7 +1716,7 @@ def test_notify_configuration_lookup_failure_names_the_pool():
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(plugin, "paginated_query_with_retries", side_effect=denied),
+        patch.object(sdk, "paginated_query_with_retries", side_effect=denied),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_absent(client, module)

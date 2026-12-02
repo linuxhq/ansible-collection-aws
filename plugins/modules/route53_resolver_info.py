@@ -213,17 +213,17 @@ def main():
     )
     client = module.client("route53resolver", retry_decorator=AWSRetry.jittered_backoff())
 
-    require_client_methods(
-        module,
-        client,
-        "Route53 Resolver",
-        {"list_resolver_endpoints": ("Filters", "NextToken")},
-    )
-
     filters = module.params["filters"]
     request = {}
     if filters:
         request["Filters"] = ansible_dict_to_string_filter_list(filters)
+
+    require_client_methods(
+        module,
+        client,
+        "Route53 Resolver",
+        {"list_resolver_endpoints": ("NextToken", *request)},
+    )
 
     resolver_endpoints = query_list(
         module,

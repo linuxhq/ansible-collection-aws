@@ -414,6 +414,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
     require_valid_tags,
+    reserved_tag_key,
     updated_tags,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.validation import require_non_blank
@@ -805,7 +806,7 @@ def ensure_present(client, module):
         ):
             dropped_format_flow_log_ids.append(replaced["FlowLogId"])
 
-        replaced_tags = {key: value for key, value in replaced_tags.items() if not key.lower().startswith("aws:")}
+        replaced_tags = {key: value for key, value in replaced_tags.items() if not reserved_tag_key(key)}
         if tags is None:
             created_tags[resource_id] = dict(replaced_tags, Name=name)
         else:

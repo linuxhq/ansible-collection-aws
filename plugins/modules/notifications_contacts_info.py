@@ -16,7 +16,7 @@ options:
   arn:
     description:
       - AWS Notifications contact ARN used to limit the result set.
-      - An ARN that does not exist results in an empty list.
+      - A well-formed ARN that does not exist results in an empty list.
     type: str
 extends_documentation_fragment:
   - amazon.aws.common.modules
@@ -37,7 +37,7 @@ EXAMPLES = r"""
 
 - name: Gather information about a single AWS Notifications contact
   linuxhq.aws.notifications_contacts_info:
-    arn: arn:aws:notifications-contacts::123456789012:emailcontact/example
+    arn: arn:aws:notifications-contacts::123456789012:emailcontact/abcdefghijklmnopqrstuvwxyz0
 """
 
 RETURN = r"""

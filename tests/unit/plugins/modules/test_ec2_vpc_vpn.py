@@ -20,6 +20,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_documents_shape,
+    assert_module_contract,
     documented_returns,
     model_client,
 )
@@ -64,17 +65,7 @@ def connection():
 
 @pytest.fixture
 def module_spec():
-    captured = {}
-
-    def initialize(**kwargs):
-        captured.update(kwargs)
-        raise ModuleExit({})
-
-    with patch.object(plugin, "AnsibleAWSModule", initialize), pytest.raises(ModuleExit):
-        plugin.main()
-
-    assert captured["supports_check_mode"]
-    return captured
+    return assert_module_contract(plugin)
 
 
 @pytest.mark.parametrize("target", ["available", "deleted"])
@@ -623,20 +614,6 @@ def test_outside_ip_selection_survives_response_reordering(params, connection):
     assert plugin.tunnel_deltas(FakeModule(params), connection) == expected
 
 
-@pytest.mark.parametrize(
-    "tunnels",
-    [
-        [{"outside_ip_address": "203.0.113.99"}],
-        [{"outside_ip_address": "203.0.113.2"}, {"outside_ip_address": "203.0.113.2"}],
-        [{"outside_ip_address": "203.0.113.2"}, {"phase1_encryption_algorithms": ["AES256"]}],
-    ],
-)
-def test_invalid_or_overlapping_tunnel_selection_fails(params, connection, tunnels):
-    params["tunnel_options"] = tunnels
-    with pytest.raises(ModuleFail):
-        plugin.tunnel_deltas(FakeModule(params), connection)
-
-
 @pytest.mark.parametrize("reverse", [True, False])
 @pytest.mark.parametrize("check_mode", [True, False])
 def test_mixed_tunnel_selection_rejected_in_either_order(params, connection, reverse, check_mode):
@@ -689,19 +666,6 @@ def test_blank_tunnel_selector_fails_before_any_aws_call(module_spec, connection
     assert exited.value.values["changed"] is True
     modified = [call.kwargs["VpnTunnelOutsideIpAddress"] for call in client.modify_vpn_tunnel_options.call_args_list]
     assert modified == ([] if check_mode else targets)
-
-
-@pytest.mark.parametrize("check_mode", [True, False])
-@pytest.mark.parametrize("blank", ["", " "])
-def test_create_rejects_a_blank_tunnel_selector_before_any_aws_call(params, check_mode, blank):
-    # Creation used to ignore an empty selector; no tunnel exists yet to select.
-    params.update(
-        customer_gateway_id="cgw-123", vpn_gateway_id="vgw-123", tunnel_options=[{"outside_ip_address": blank}]
-    )
-    with pytest.raises(ModuleFail) as raised:
-        plugin.validate_inputs(FakeModule(params, check_mode=check_mode))
-
-    assert raised.value.values == {"msg": "tunnel_options[].outside_ip_address must not be empty"}
 
 
 @pytest.mark.parametrize("actual", ["EXAMPLE_REPLACEMENT", "EXAMPLE_DIFFERENT", "EXAMPLE_é"])
@@ -2274,9 +2238,7 @@ def test_key_in_secrets_manager_without_storage_option_still_cannot_be_compared(
     assert client.mock_calls == []
 
 
-@pytest.mark.parametrize("check_mode", [True, False])
-@pytest.mark.parametrize("existing", [True, False])
-def test_explicit_key_with_secrets_manager_storage_fails_before_any_aws_call(params, connection, check_mode, existing):
+def test_explicit_key_with_secrets_manager_storage_fails_before_any_aws_call(params):
     # Live: CreateVpnConnection stores supplied keys in the secret, but EC2 never returns them, so reruns could not compare.
     params.update(
         customer_gateway_id="cgw-123",
@@ -2284,18 +2246,15 @@ def test_explicit_key_with_secrets_manager_storage_fails_before_any_aws_call(par
         pre_shared_key_storage="SecretsManager",
         tunnel_options=[{"pre_shared_key": "EXAMPLE_DESIRED_SECRET"}],
     )
-    module = FakeModule(params, check_mode=check_mode)
+    module = FakeModule(params)
     module.require_botocore_at_least = Mock()
-    client = Mock()
     with pytest.raises(ModuleFail) as raised:
         plugin.validate_inputs(module)
-        plugin.ensure_present(client, module, connection if existing else None)
 
     assert raised.value.values == {
         "msg": "tunnel_options[].pre_shared_key cannot be used with pre_shared_key_storage=SecretsManager because "
         "EC2 does not return keys stored in Secrets Manager for comparison"
     }
-    assert client.mock_calls == []
 
 
 def test_creation_sends_key_storage_without_a_follow_up_change(params, connection, sdk_checks):

@@ -53,8 +53,10 @@ def test_empty_endpoint_list_skips_detail_calls(filters, request_kwargs):
         **request_kwargs,
     )
     details.assert_not_called()
-    require_methods.assert_called_once()
-    assert list(require_methods.call_args.args[3]) == ["list_resolver_endpoints"]
+    # Filters is checked only when it is sent.
+    require_methods.assert_called_once_with(
+        module, client, "Route53 Resolver", {"list_resolver_endpoints": ("NextToken", *request_kwargs)}
+    )
     assert raised.value.values["resolver_endpoints"] == []
 
 
