@@ -28,8 +28,9 @@ class FakeModule(utils.FakeModule):
 
 
 def test_sdk_validation_starts_with_lookup_only():
-    module = Mock(
-        params={
+    client = Mock()
+    module = FakeModule(
+        {
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}],
             "name": "main",
@@ -37,10 +38,8 @@ def test_sdk_validation_starts_with_lookup_only():
             "state": "present",
             "tags": {},
             "wait": False,
-            "wait_delay": 1,
-            "wait_timeout": 60,
         },
-        client=Mock(return_value=Mock()),
+        client=client,
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -50,11 +49,11 @@ def test_sdk_validation_starts_with_lookup_only():
     ):
         plugin.main()
 
-    ensure_present.assert_called_once_with(module.client.return_value, module, OWNER)
+    ensure_present.assert_called_once_with(client, module, OWNER)
 
     require.assert_called_once_with(
         module,
-        module.client.return_value,
+        client,
         "EC2",
         {
             "describe_managed_prefix_lists": (

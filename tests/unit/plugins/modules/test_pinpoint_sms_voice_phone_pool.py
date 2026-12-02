@@ -13,6 +13,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_module_contract,
     documented_returns,
     model_mock_client,
+    sdk_error,
 )
 
 
@@ -293,7 +294,7 @@ def test_pool_lookup_uses_name_tag_to_disambiguate_sender_pools():
             ],
         ),
     ):
-        result = plugin.find_pool(Mock(), module)
+        result = plugin.find_pool(Mock(), module, set())
 
     assert result["PoolId"] == "pool-2"
 
@@ -333,7 +334,7 @@ def test_pool_lookup_finds_a_sender_id_without_letter_case(origination_identity)
             side_effect=lambda client, module, pool, **kwargs: dict(pool, Tags=[{"Key": "Name", "Value": "main"}]),
         ),
     ):
-        result = plugin.find_pool(Mock(), module)
+        result = plugin.find_pool(Mock(), module, set())
 
     assert result["PoolId"] == "pool-1"
 
@@ -445,7 +446,7 @@ def test_identity_in_another_country_pool_does_not_conflict():
         ),
         patch.object(plugin, "pool_with_tags") as pool_with_tags,
     ):
-        assert plugin.find_pool(Mock(), module) is None
+        assert plugin.find_pool(Mock(), module, set()) is None
 
     pool_with_tags.assert_not_called()
 
@@ -1046,9 +1047,7 @@ def present_params(**overrides):
 def test_tag_failure_reports_whether_the_pool_was_updated(deletion_protection_enabled, changed):
     client = Mock()
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=True)
-    client.tag_resource.side_effect = plugin.ClientError(
-        {"Error": {"Code": "InternalServerException", "Message": "failed"}}, "TagResource"
-    )
+    client.tag_resource.side_effect = sdk_error()
     module = FakeModule(present_params(deletion_protection_enabled=deletion_protection_enabled))
     with (
         patch.object(plugin, "find_pool", return_value=active_pool()),
@@ -1095,9 +1094,7 @@ def test_wait_timeout_before_any_change_reports_unchanged():
 def test_delete_failure_after_disabling_deletion_protection_reports_changed():
     client = Mock()
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=False)
-    client.delete_pool.side_effect = plugin.ClientError(
-        {"Error": {"Code": "InternalServerException", "Message": "failed"}}, "DeletePool"
-    )
+    client.delete_pool.side_effect = sdk_error()
     module = FakeModule({"pool_id": "pool-1", "state": "absent", "wait_delay": 1, "wait_timeout": 1})
     with (
         patch.object(plugin, "require_client_methods"),
@@ -1113,9 +1110,7 @@ def test_delete_failure_after_disabling_deletion_protection_reports_changed():
 
 def test_delete_failure_without_earlier_changes_reports_unchanged():
     client = Mock()
-    client.delete_pool.side_effect = plugin.ClientError(
-        {"Error": {"Code": "InternalServerException", "Message": "failed"}}, "DeletePool"
-    )
+    client.delete_pool.side_effect = sdk_error()
     module = FakeModule({"pool_id": "pool-1", "state": "absent", "wait_delay": 1, "wait_timeout": 1})
     with (
         patch.object(plugin, "require_client_methods"),
@@ -1184,7 +1179,7 @@ def test_find_pool_skips_a_pool_deleted_during_the_scan(deleted_by):
         patch.object(plugin, "describe_pools", return_value=[deleted, kept]),
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=list_identities),
     ):
-        result = plugin.find_pool(client, module)
+        result = plugin.find_pool(client, module, set())
 
     assert result["PoolId"] == "pool-2"
 

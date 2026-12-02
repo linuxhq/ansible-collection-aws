@@ -81,9 +81,6 @@ def comparable_ips_matches(current, desired):
 
 def resolver_resource_with_tags(client, module, resource, resource_type, changed=False):
     """Add listed tags; changed reports whether the resource was already modified, for failure results."""
-    if not resource:
-        return resource
-
     resource = dict(resource)
     resource["Tags"] = query_list(
         module,

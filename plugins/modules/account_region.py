@@ -223,11 +223,6 @@ def wait_for_region(client, module, waiter_name, statuses, changed=False, deadli
     )
 
 
-def wait_for_status(client, module, waiter_name, statuses, changed=False, deadline=None):
-    wait_for_region(client, module, waiter_name, statuses, changed=changed, deadline=deadline)
-    return get_region_opt_status(client, module, changed=changed)
-
-
 def exit_region(module, previous_status, current_status, changed):
     module.exit_json(
         changed=changed,
@@ -271,7 +266,7 @@ def ensure_present(client, module):
         # A real run with wait=true waits for the steady status, also for a pending transition it did not request.
         current_status = "ENABLED" if module.params["wait"] else "ENABLING"
     elif settles:
-        current_status = wait_for_status(
+        wait_for_region(
             client,
             module,
             "region_enabled",
@@ -279,6 +274,7 @@ def ensure_present(client, module):
             changed=changed,
             deadline=deadline,
         )
+        current_status = "ENABLED"
     elif changed:
         current_status = get_region_opt_status(client, module, changed=True)
     else:
@@ -326,7 +322,7 @@ def ensure_absent(client, module):
         # A real run with wait=true waits for the steady status, also for a pending transition it did not request.
         current_status = "DISABLED" if module.params["wait"] else "DISABLING"
     elif settles:
-        current_status = wait_for_status(
+        wait_for_region(
             client,
             module,
             "region_disabled",
@@ -334,6 +330,7 @@ def ensure_absent(client, module):
             changed=changed,
             deadline=deadline,
         )
+        current_status = "DISABLED"
     elif changed:
         current_status = get_region_opt_status(client, module, changed=True)
     else:

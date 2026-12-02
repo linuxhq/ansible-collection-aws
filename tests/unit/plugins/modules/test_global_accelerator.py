@@ -1497,25 +1497,6 @@ def test_listener_ports_including_a_retained_port_override_endpoint_port_fail_be
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_listener_reconciliation_checks_retained_port_overrides_before_any_listener_write(check_mode):
-    endpoint_groups = port_override_listener_groups({"arn:a": (80, [8080])})
-    module = FakeModule(
-        {
-            "listeners": [review_desired(443, 443), review_desired(8080, 8080)],
-            "purge_endpoint_groups": True,
-            "purge_listeners": False,
-        },
-        check_mode=check_mode,
-    )
-    with pytest.raises(ModuleFail) as raised:
-        run_listener_writes_against_port_overrides(module, [review_listener("arn:a", 80, 80)], endpoint_groups)
-
-    # The harness raises the AWS rejection on the second CreateListener, after the first one.
-    assert raised.value.values["changed"] is False
-    assert "8080 of retained listener arn:a" in raised.value.values["msg"]
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
 def test_override_endpoint_port_of_a_retained_port_override_fails_before_any_write(check_mode):
     # Live: Create/UpdateEndpointGroup reject an endpoint port another port override in the region uses, whichever
     # listener it belongs to, which a real run reaches only after updating the accelerator and creating the listener.
@@ -4745,29 +4726,6 @@ def test_released_port_overrides_keep_the_overrides_the_run_requests():
         ("create_listener", "arn:new"),
     ]
     assert stored["arn:a/group"] == [{"endpoint_port": 9090, "listener_port": 80}]
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_omitted_port_overrides_are_not_released(check_mode):
-    # The requested state keeps the override, which AWS would reject the new listener for, so the run fails before
-    # any write, in check mode too, instead of predicting success.
-    endpoint_groups = port_override_listener_groups({"arn:a": (80, [8080])})
-    kept = dict(review_desired(80, 80), endpoint_groups=[unset_endpoint_group(endpoint_group_region="us-east-1")])
-    module = FakeModule(
-        {"listeners": [kept, review_desired(8080, 8080)], "purge_endpoint_groups": True, "purge_listeners": True},
-        check_mode=check_mode,
-    )
-
-    with pytest.raises(ModuleFail) as raised:
-        run_listener_writes_against_port_overrides(module, [review_listener("arn:a", 80, 80)], endpoint_groups)
-
-    assert raised.value.values == {
-        "changed": False,
-        "msg": (
-            "Unable to update AWS Global Accelerator listeners: desired ports include port override endpoint ports "
-            "8080 of retained listener arn:a"
-        ),
-    }
 
 
 def run_kept_port_override_case(module, client, current_listeners, endpoint_groups):

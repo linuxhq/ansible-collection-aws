@@ -3,7 +3,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError, WaiterError
+from botocore.exceptions import WaiterError
 from botocore.stub import Stubber
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import wait
@@ -11,6 +11,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleFail,
     model_client,
+    sdk_error,
 )
 
 
@@ -129,7 +130,7 @@ def test_run_waiter_fails_without_waiting_once_the_budget_is_spent():
 
 def test_run_waiter_reports_the_supplied_changed_state():
     waiter = Mock()
-    waiter.wait.side_effect = ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
+    waiter.wait.side_effect = sdk_error()
     module = FakeModule({"wait_delay": 3, "wait_timeout": 30})
     with pytest.raises(ModuleFail) as raised:
         wait.run_waiter(module, waiter, "timed out", changed=True, Id="id")

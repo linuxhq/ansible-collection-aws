@@ -715,6 +715,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
     require_client_methods,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
+    arn_tag_methods,
     reconcile_arn_tags,
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
@@ -2290,13 +2291,7 @@ def ensure_present(client, module, deadline=None):
 
     # Later writes are checked before the first change, so an older botocore fails without modifying anything, and
     # check mode fails where the real run would.
-    tag_methods = {}
-    if not created and tag_keys_to_unset:
-        tag_methods["untag_resource"] = ("ResourceArn", "TagKeys")
-
-    if not created and tags_to_set:
-        tag_methods["tag_resource"] = ("ResourceArn", "Tags")
-
+    tag_methods = {} if created else arn_tag_methods(tags_to_set, tag_keys_to_unset)
     if tag_methods:
         require_client_methods(module, client, "Global Accelerator", tag_methods)
 

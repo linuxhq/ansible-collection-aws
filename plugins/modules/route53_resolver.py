@@ -95,6 +95,7 @@ options:
     description:
       - The security group IDs for the resolver endpoint.
       - This is required when O(state=present).
+      - This must contain at least one entry when O(state=present).
       - AWS accepts entries of 1 to 64 characters.
     elements: str
     type: list

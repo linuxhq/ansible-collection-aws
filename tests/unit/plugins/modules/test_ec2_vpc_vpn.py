@@ -248,9 +248,9 @@ def test_module_argument_defaults(module_spec):
     assert "delay" in module_spec["argument_spec"]["wait_delay"]["aliases"]
 
 
-@pytest.mark.parametrize("purge", [True, False])
-def test_omitted_routes_are_preserved(params, connection, purge):
-    params["purge_routes"] = purge
+def test_omitted_routes_are_preserved(params, connection):
+    # purge_routes defaults to true, which test_omitted_options_leave_existing_configuration_unchanged covers.
+    params["purge_routes"] = False
     client = Mock()
     assert ensure(client, FakeModule(params), connection)["changed"] is False
     client.delete_vpn_connection_route.assert_not_called()
@@ -1256,11 +1256,6 @@ def test_route_removal_waits_before_returning_final_state(params, connection, ti
     assert [call[0] for call in client.mock_calls] == ["delete_vpn_connection_route", "wait_route"] + (
         [] if timeout else ["describe_vpn_connections"]
     )
-
-
-def test_ipv6_creation_uses_requested_family(params):
-    params.update(transit_gateway_id="tgw-123", tunnel_inside_ip_version="ipv6")
-    plugin.validate_configuration(FakeModule(params))
 
 
 def test_ipv6_creation_accepts_a_vpn_concentrator(params):

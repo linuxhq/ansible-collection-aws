@@ -386,6 +386,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
+    arn_tag_methods,
     reconcile_arn_tags,
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
@@ -855,12 +856,7 @@ def ensure_present(client, module, tags):
         if updates:
             methods["update_phone_number"] = ("PhoneNumberId",) + tuple(updates)
 
-        if tags_to_set:
-            methods["tag_resource"] = ("ResourceArn", "Tags")
-
-        if tag_keys_to_unset:
-            methods["untag_resource"] = ("ResourceArn", "TagKeys")
-
+        methods.update(arn_tag_methods(tags_to_set, tag_keys_to_unset))
         if methods:
             require_client_methods(module, client, "Pinpoint SMS Voice V2", methods)
 
