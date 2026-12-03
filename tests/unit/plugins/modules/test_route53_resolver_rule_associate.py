@@ -177,18 +177,6 @@ def test_list_rejects_ambiguous_associations():
     assert "Multiple AWS Route53 Resolver rule associations" in raised.value.values["msg"]
 
 
-def test_check_mode_replacement_does_not_return_stale_id():
-    current = dict(ASSOCIATION, Id="old-association", Name="old-name")
-    with (
-        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=current),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(Mock(), FakeModule(params(name="new-name", wait=True), check_mode=True))
-
-    assert raised.value.values["changed"]
-    assert "resolver_rule_association_id" not in raised.value.values
-
-
 def test_absent_does_not_require_name():
     with (
         patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=None),
@@ -390,6 +378,9 @@ def test_check_mode_create_or_replacement_predicts_the_status_a_real_run_returns
 
         assert raised.value.values["changed"] is True
         assert client.associate_resolver_rule.call_count == (0 if check_mode else 1)
+        if check_mode:
+            assert "resolver_rule_association_id" not in raised.value.values
+
         results[check_mode] = raised.value.values["resolver_rule_association"]
 
     expected = "COMPLETE" if wait else "CREATING"

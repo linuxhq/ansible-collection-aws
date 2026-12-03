@@ -840,6 +840,7 @@ except ImportError:
     pass
 
 from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict
+from ansible.module_utils.common.text.converters import to_native
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
@@ -1378,12 +1379,11 @@ def validate_inputs(module):
     for name in ("transport_transit_gateway_attachment_id", "vpn_concentrator_id"):
         require_non_blank(module, module.params[name], name)
 
-    if (
-        module.params["name"]
-        and module.params["tags"] is not None
-        and module.params["tags"].get("Name", module.params["name"]) != module.params["name"]
-    ):
-        module.fail_json(msg="tags.Name must match name")
+    if module.params["name"] and module.params["tags"] is not None:
+        name_tag = module.params["tags"].get("Name", module.params["name"])
+        # to_native would otherwise turn a null into the literal string "None".
+        if name_tag is None or to_native(name_tag) != module.params["name"]:
+            module.fail_json(msg="tags.Name must match name")
 
     # Validate the tags, including the Name tag, before any AWS call.
     desired_tags(module, {})

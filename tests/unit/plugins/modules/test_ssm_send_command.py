@@ -47,6 +47,18 @@ def patch_time(*monotonic_values):
         yield mocked_time
 
 
+def run(module, **require_client_methods):
+    """Run main() with module; return the module result and the require_client_methods mock."""
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods", **require_client_methods) as require,
+        pytest.raises((ModuleExit, ModuleFail)) as raised,
+    ):
+        plugin.main()
+
+    return raised.value, require
+
+
 def test_equivalent_targets_are_sent_once():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(
@@ -56,14 +68,9 @@ def test_equivalent_targets_are_sent_once():
         ),
         client=client,
     )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
+    result = run(module)[0]
 
+    assert isinstance(result, ModuleExit)
     assert client.send_command.call_args.kwargs["Targets"] == [{"Key": "tag:Role", "Values": ["web"]}]
 
 
@@ -138,15 +145,10 @@ def test_empty_instance_ids_and_targets_are_rejected():
 def test_check_mode_leaves_send_command_validation_to_aws(overrides):
     module = FakeModule(send_params(**overrides), check_mode=True)
     module.client = Mock()
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
+    result = run(module)[0]
 
-    assert raised.value.values == {"changed": True}
+    assert isinstance(result, ModuleExit)
+    assert result.values == {"changed": True}
 
 
 def test_wait_returns_terminal_command_and_invocations():
@@ -156,9 +158,6 @@ def test_wait_returns_terminal_command_and_invocations():
         send_params(instance_ids=["i-1", "i-1"], parameters={"commands": ["true"]}, wait=True), client=client
     )
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1),
         patch.object(
             sdk,
@@ -168,12 +167,12 @@ def test_wait_returns_terminal_command_and_invocations():
                 {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
             ],
         ),
-        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values["status"] == "Success"
-    assert raised.value.values["command_invocations"] == [{"instance_id": "i-1", "status": "Success"}]
+    assert isinstance(result, ModuleExit)
+    assert result.values["status"] == "Success"
+    assert result.values["command_invocations"] == [{"instance_id": "i-1", "status": "Success"}]
     assert client.send_command.call_args.kwargs["InstanceIds"] == ["i-1"]
     assert "Targets" not in client.send_command.call_args.kwargs
 
@@ -183,9 +182,6 @@ def test_wait_retries_empty_invocations_when_targets_exist():
     module = FakeModule(send_params(wait=True), client=client)
     command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 1}
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1, 2, 3),
         patch.object(
             sdk,
@@ -197,11 +193,11 @@ def test_wait_retries_empty_invocations_when_targets_exist():
                 {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
             ],
         ),
-        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values["command_invocations"] == [{"instance_id": "i-1", "status": "Success"}]
+    assert isinstance(result, ModuleExit)
+    assert result.values["command_invocations"] == [{"instance_id": "i-1", "status": "Success"}]
 
 
 def test_wait_retries_when_an_invocation_has_no_status():
@@ -209,9 +205,6 @@ def test_wait_retries_when_an_invocation_has_no_status():
     module = FakeModule(send_params(instance_ids=["i-1", "i-2"], wait=True), client=client)
     command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 2}
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1, 2, 3),
         patch.object(
             sdk,
@@ -228,11 +221,11 @@ def test_wait_retries_when_an_invocation_has_no_status():
                 },
             ],
         ),
-        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert len(raised.value.values["command_invocations"]) == 2
+    assert isinstance(result, ModuleExit)
+    assert len(result.values["command_invocations"]) == 2
 
 
 def test_wait_retries_until_terminal_target_count_is_known():
@@ -240,9 +233,6 @@ def test_wait_retries_until_terminal_target_count_is_known():
     module = FakeModule(send_params(wait=True), client=client)
     module.warn = Mock()
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1, 2, 3),
         patch.object(
             sdk,
@@ -254,11 +244,11 @@ def test_wait_retries_until_terminal_target_count_is_known():
                 {"CommandInvocations": []},
             ],
         ),
-        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values["command"]["target_count"] == 0
+    assert isinstance(result, ModuleExit)
+    assert result.values["command"]["target_count"] == 0
     module.warn.assert_called_once()
 
 
@@ -266,9 +256,6 @@ def test_failed_command_is_not_hidden_by_successful_invocations():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1),
         patch.object(
             sdk,
@@ -278,11 +265,11 @@ def test_failed_command_is_not_hidden_by_successful_invocations():
                 {"CommandInvocations": [{"Status": "Success"}]},
             ],
         ),
-        pytest.raises(ModuleFail) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values["status"] == "Failed"
+    assert isinstance(result, ModuleFail)
+    assert result.values["status"] == "Failed"
 
 
 @pytest.mark.parametrize("status", ["Cancelled", "Failed", "TimedOut"])
@@ -290,9 +277,6 @@ def test_unsuccessful_command_without_invocations_fails(status):
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_positive_wait_bounds"),
         patch_time(0, 1),
         patch.object(
             sdk,
@@ -302,11 +286,11 @@ def test_unsuccessful_command_without_invocations_fails(status):
                 {"CommandInvocations": []},
             ],
         ),
-        pytest.raises(ModuleFail) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values == {
+    assert isinstance(result, ModuleFail)
+    assert result.values == {
         "changed": True,
         "msg": "AWS Systems Manager command command-1 did not complete successfully",
         "command": {"command_id": "command-1", "status": status, "target_count": 0},
@@ -320,15 +304,10 @@ def test_check_mode_checks_client_capabilities_without_sending():
     client = Mock()
     module = FakeModule(send_params(), check_mode=True, client=client)
     module.client = Mock(return_value=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods") as require,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
+    result, require = run(module)
 
-    assert raised.value.values["changed"]
+    assert isinstance(result, ModuleExit)
+    assert result.values["changed"]
     module.client.assert_called_once()
     require.assert_called_once()
     client.send_command.assert_not_called()
@@ -343,53 +322,38 @@ def test_client_methods_are_checked_before_sending():
         )
     )
     module = FakeModule(send_params(), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(
-            plugin, "require_client_methods", side_effect=lambda *args, **kwargs: calls.append("require_client_methods")
-        ),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
+    result = run(module, side_effect=lambda *args, **kwargs: calls.append("require_client_methods"))[0]
 
+    assert isinstance(result, ModuleExit)
     assert calls == ["require_client_methods", "send_command"]
 
 
 def test_timeout_before_first_poll_returns_empty_invocations():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods"),
-        patch_time(0, 11),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.main()
+    with patch_time(0, 11):
+        result = run(module)[0]
 
-    assert raised.value.values["command_invocations"] == []
-    assert raised.value.values["status"] is None
-    assert raised.value.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
+    assert isinstance(result, ModuleFail)
+    assert result.values["command_invocations"] == []
+    assert result.values["status"] is None
+    assert result.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
 
 
 def test_wait_sleep_is_bounded_by_remaining_timeout():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True, wait_delay=5, wait_timeout=10), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods"),
         patch_time(0, 9, 9.75, 10) as mocked_time,
         patch.object(
             sdk,
             "paginated_query_with_retries",
             side_effect=[{"Commands": [{"CommandId": "command-1", "Status": "Pending"}]}, {"CommandInvocations": []}],
         ),
-        pytest.raises(ModuleFail),
     ):
-        plugin.main()
+        result = run(module)[0]
 
+    assert isinstance(result, ModuleFail)
     mocked_time.sleep.assert_called_once_with(0.25)
 
 
@@ -397,9 +361,6 @@ def test_wait_retries_when_command_has_no_status():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods"),
         patch_time(0, 1, 2, 3),
         patch.object(
             sdk,
@@ -411,11 +372,11 @@ def test_wait_retries_when_command_has_no_status():
                 {"CommandInvocations": [{"Status": "Success"}]},
             ],
         ),
-        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.main()
+        result = run(module)[0]
 
-    assert raised.value.values["status"] == "Success"
+    assert isinstance(result, ModuleExit)
+    assert result.values["status"] == "Success"
 
 
 def test_rate_controls_and_empty_parameter_lists_are_sent_unchanged():
@@ -424,15 +385,10 @@ def test_rate_controls_and_empty_parameter_lists_are_sent_unchanged():
         send_params(max_concurrency="10%", max_errors="0", parameters={"commands": [], "workingDirectory": [""]}),
         client=client,
     )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_positive_wait_bounds"),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
+    result = run(module)[0]
 
-    assert raised.value.values["changed"]
+    assert isinstance(result, ModuleExit)
+    assert result.values["changed"]
     client.send_command.assert_called_once_with(
         DocumentName="AWS-RunShellScript",
         InstanceIds=["i-1"],
@@ -453,14 +409,12 @@ def test_ssm_wait_tolerates_initially_invisible_command():
         {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
     ]
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
         patch.object(sdk, "paginated_query_with_retries", side_effect=responses) as query,
         patch_time(0, 1, 2, 3) as mocked_time,
-        pytest.raises(ModuleExit),
     ):
-        plugin.main()
+        result = run(module)[0]
 
+    assert isinstance(result, ModuleExit)
     client.send_command.assert_called_once()
     # Invocations are listed only once the command is visible; the first poll finds no command and sleeps once.
     assert [call.args[1] for call in query.call_args_list] == [
@@ -476,23 +430,21 @@ def test_ssm_invisible_command_still_times_out():
     client.send_command.return_value = {"Command": {"CommandId": "command-1", "Status": "Pending"}}
     module = FakeModule(send_params(wait=True), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
         patch.object(
             sdk,
             "paginated_query_with_retries",
             side_effect=[{"Commands": []}],
         ) as query,
         patch_time(0, 1, 2, 11),
-        pytest.raises(ModuleFail) as result,
     ):
-        plugin.main()
+        result = run(module)[0]
 
+    assert isinstance(result, ModuleFail)
     # Invocations of a command that never became visible are not listed.
     assert [call.args[1] for call in query.call_args_list] == ["list_commands"]
 
-    assert result.value.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
-    assert result.value.values["changed"] is True
+    assert result.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
+    assert result.values["changed"] is True
     client.send_command.assert_called_once()
 
 
@@ -510,8 +462,6 @@ def test_ssm_waits_for_all_target_invocations(partial_copies):
     client = Mock(send_command=Mock(return_value={"Command": command}))
     module = FakeModule(send_params(wait=True, instance_ids=["i-1", "i-2"], max_errors="2"), client=client)
     with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
         patch.object(plugin.time, "sleep"),
         patch.object(
             sdk,
@@ -523,10 +473,10 @@ def test_ssm_waits_for_all_target_invocations(partial_copies):
                 {"CommandInvocations": [success, failed]},
             ],
         ) as query,
-        pytest.raises(ModuleFail) as result,
     ):
-        plugin.main()
+        result = run(module)[0]
 
+    assert isinstance(result, ModuleFail)
     assert query.call_count == 4
-    assert "did not complete successfully" in result.value.values["msg"]
-    assert len(result.value.values["command_invocations"]) == 2
+    assert "did not complete successfully" in result.values["msg"]
+    assert len(result.values["command_invocations"]) == 2

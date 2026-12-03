@@ -443,6 +443,16 @@ def test_desired_tags_normalize_a_copy(params, name):
     assert validate.call_count == 2
 
 
+def test_name_tag_matches_name_after_string_normalization(params):
+    tags = {"Name": 123}
+    params.update(name="123", tags=tags)
+    module = FakeModule(params)
+    plugin.validate_inputs(module)
+
+    assert plugin.desired_tags(module, {}) == ({"Name": "123"}, [])
+    assert tags == {"Name": 123}
+
+
 def test_tags_validate_including_name_before_any_aws_call(params):
     params["tags"] = {f"key-{index}": "value" for index in range(50)}
     with pytest.raises(ModuleFail, match="at most 50"):
@@ -891,6 +901,7 @@ def test_create_rejects_a_blank_gateway_id_next_to_a_concentrator(params, check_
         ),
         ({"tunnel_options": [{"tunnel_inside_cidr": "169.254.10.0/30"}] * 2}, "Tunnel inside CIDRs must be distinct"),
         ({"tags": {"Name": "different"}}, "tags.Name must match name"),
+        ({"name": "None", "tags": {"Name": None}}, "tags.Name must match name"),
     ],
 )
 def test_invalid_inputs_fail_locally(params, overrides, message):

@@ -83,6 +83,7 @@ def test_only_differing_attributes_are_sent(check_mode):
     client = Mock()
     client.get_sms_attributes.side_effect = [
         {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "1"}},
+        # Live: SNS returns the spend limit as it was sent.
         {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "25"}},
     ]
     module = FakeModule(
@@ -98,6 +99,8 @@ def test_only_differing_attributes_are_sent(check_mode):
         client.set_sms_attributes.assert_not_called()
     else:
         client.set_sms_attributes.assert_called_once_with(attributes={"MonthlySpendLimit": "25"}, aws_retry=True)
+
+    assert client.get_sms_attributes.call_count == (1 if check_mode else 2)
 
 
 def test_report_only_mode_does_not_require_set_method():
@@ -127,23 +130,6 @@ def test_empty_string_clears_configured_attribute():
 
     assert result.values["changed"] is True
     client.set_sms_attributes.assert_called_once_with(attributes={"DefaultSenderID": ""}, aws_retry=True)
-
-
-def test_result_is_read_again_after_setting_attributes():
-    client = Mock(
-        get_sms_attributes=Mock(
-            side_effect=[
-                {"attributes": {"MonthlySpendLimit": "1"}},
-                # Live: SNS returns the spend limit as it was sent.
-                {"attributes": {"MonthlySpendLimit": "25"}},
-            ]
-        )
-    )
-    result, _require = run(FakeModule(params(monthly_spend_limit="25"), client=client))
-
-    assert result.values == {"attributes": {"monthly_spend_limit": "25"}, "changed": True}
-    client.set_sms_attributes.assert_called_once_with(attributes={"MonthlySpendLimit": "25"}, aws_retry=True)
-    assert client.get_sms_attributes.call_count == 2
 
 
 def test_check_mode_predicts_attributes_without_reading_again():

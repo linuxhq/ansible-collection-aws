@@ -877,26 +877,10 @@ def get_listeners(client, module, accelerator_arn, changed=False):
         AcceleratorArn=accelerator_arn,
     )
 
-    normalized = []
-    for listener in listeners:
-        port_ranges = [
-            {
-                "from_port": port_range["FromPort"],
-                "to_port": port_range["ToPort"],
-            }
-            for port_range in listener["PortRanges"]
-        ]
-
-        # Ranges keep the order AWS stores and lists them in, which decides the default health check port.
-        normalized.append(
-            {
-                "client_affinity": listener["ClientAffinity"],
-                "listener_arn": listener["ListenerArn"],
-                "port_ranges": port_ranges,
-                "protocol": listener["Protocol"],
-            }
-        )
-
+    # Ranges keep the order AWS stores and lists them in, which decides the default health check port.
+    normalized = [
+        boto3_resource_to_ansible_dict(listener, transform_tags=False, force_tags=False) for listener in listeners
+    ]
     return sorted(normalized, key=lambda item: item["listener_arn"])
 
 

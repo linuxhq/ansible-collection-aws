@@ -746,15 +746,15 @@ web_acls:
       contains:
         cloud_watch_metrics_enabled:
           description: Whether the associated resource sends metrics to CloudWatch.
-          returned: when available
+          returned: always
           type: bool
         metric_name:
           description: The name of the CloudWatch metric dimension.
-          returned: when available
+          returned: always
           type: str
         sampled_requests_enabled:
           description: Whether WAF stores a sampling of the web requests that match the rules.
-          returned: when available
+          returned: always
           type: bool
 """
 

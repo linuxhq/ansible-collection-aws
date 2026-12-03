@@ -39,9 +39,10 @@ class ModuleInitialized(Exception):
 
 
 class FakeModule:
-    def __init__(self, params, check_mode=False, client=None, region="us-east-1"):
+    def __init__(self, params, check_mode=False, client=None, region="us-east-1", defaults=None):
+        """defaults supplies parameters, such as the wait bounds an argument spec always sets, that params override."""
         self.check_mode = check_mode
-        self.params = params
+        self.params = dict(defaults, **params) if defaults else params
         self.region = region
         self.warnings = []
         self._client = client

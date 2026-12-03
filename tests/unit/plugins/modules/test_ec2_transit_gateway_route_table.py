@@ -1,3 +1,4 @@
+from functools import partial
 from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
@@ -17,12 +18,8 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     model_mock_client,
 )
 
-
-class FakeModule(utils.FakeModule):
-    """Supply the wait bounds that the argument spec always sets, unless a test overrides them."""
-
-    def __init__(self, params, **kwargs):
-        super().__init__(dict({"wait_delay": 5, "wait_timeout": 600}, **params), **kwargs)
+# Supply the wait bounds that the argument spec always sets, unless a test overrides them.
+FakeModule = partial(utils.FakeModule, defaults={"wait_delay": 5, "wait_timeout": 600})
 
 
 @pytest.fixture
@@ -2080,7 +2077,10 @@ def test_route_table_missing_by_id_is_none():
 @pytest.mark.parametrize("check_mode", [True, False])
 def test_present_fails_on_a_deleted_route_table_by_id(state, check_mode):
     client = Mock()
-    module = FakeModule(present_params(), check_mode=check_mode)
+    routes = [
+        {"destination_cidr_block": "10.0.0.0/8", "state": "present", "transit_gateway_attachment_id": "tgw-attach-1"}
+    ]
+    module = FakeModule(present_params(routes=routes), check_mode=check_mode)
     with (
         patch.object(
             plugin, "find_route_table", return_value={"State": state, "TransitGatewayRouteTableId": "tgw-rtb-1"}

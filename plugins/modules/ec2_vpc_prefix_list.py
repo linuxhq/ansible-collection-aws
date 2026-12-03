@@ -227,7 +227,7 @@ prefix_list:
       sample: 1
 prefix_list_id:
   description: The managed prefix list identifier.
-  returned: when a prefix list exists
+  returned: when a matching prefix list was found or created
   type: str
 state:
   description: The requested state of the managed prefix list.
