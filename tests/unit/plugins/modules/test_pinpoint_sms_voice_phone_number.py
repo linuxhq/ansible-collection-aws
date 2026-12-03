@@ -396,7 +396,7 @@ def test_deleted_number_stops_activation_wait():
         }
     )
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(
             plugin,
             "get_phone_number",
@@ -413,8 +413,8 @@ def test_deleted_number_stops_activation_wait():
 def test_present_activation_wait_fails_when_a_seen_number_disappears(changed):
     module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(plugin.time, "sleep") as sleep,
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
+        patch.object(pinpoint_sms_voice.time, "sleep") as sleep,
         patch.object(plugin, "get_phone_number", side_effect=[{"PhoneNumberId": "phone-1", "Status": "PENDING"}, None]),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -430,8 +430,8 @@ def test_present_activation_wait_fails_when_a_seen_number_disappears(changed):
 def test_present_activation_wait_polls_until_a_new_number_is_visible():
     module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(plugin.time, "sleep"),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
+        patch.object(pinpoint_sms_voice.time, "sleep"),
         patch.object(plugin, "get_phone_number", side_effect=[None, {"PhoneNumberId": "phone-1", "Status": "ACTIVE"}]),
     ):
         result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1", tags=[])
@@ -450,7 +450,7 @@ def test_absent_activation_wait_does_not_fetch_tags():
         }
     )
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(
             plugin,
             "get_phone_number",
@@ -477,7 +477,7 @@ def test_absent_activation_wait_accepts_external_deletion():
     )
     deleted = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(plugin, "get_phone_number", return_value=deleted),
     ):
         result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1")
@@ -495,7 +495,7 @@ def test_absent_activation_wait_accepts_disappearing_number():
         }
     )
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(plugin, "get_phone_number", return_value=None),
     ):
         result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1")
@@ -1127,7 +1127,7 @@ def test_tag_matched_number_lists_tags_once(status):
             "get_phone_number",
             return_value=existing_number(PhoneNumberArn="arn:phone-1"),
         ),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(plugin, "phone_number_tags", return_value={"Name": "x"}) as list_tags,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1194,8 +1194,8 @@ def test_wait_timeout_after_request_reports_changed():
         patch.object(plugin, "query_list", return_value=[]),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "get_phone_number", return_value=existing_number(Status="PENDING")),
-        patch.object(plugin.time, "sleep"),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 0, 2]),
+        patch.object(pinpoint_sms_voice.time, "sleep"),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 0, 0, 2]),
         pytest.raises(ModuleFail) as raised,
     ):
         run_ensure_present(client, module)

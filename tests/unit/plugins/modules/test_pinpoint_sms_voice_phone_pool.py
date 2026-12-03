@@ -612,7 +612,7 @@ def test_no_wait_update_waits_for_transition_and_rechecks_state():
 def test_deleting_pool_stops_activation_wait():
     module = FakeModule({"state": "present", "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(
             plugin,
             "describe_pools",
@@ -629,8 +629,8 @@ def test_deleting_pool_stops_activation_wait():
 def test_present_activation_wait_fails_when_a_seen_pool_disappears(changed):
     module = FakeModule({"state": "present", "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(plugin.time, "sleep") as sleep,
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
+        patch.object(pinpoint_sms_voice.time, "sleep") as sleep,
         patch.object(plugin, "describe_pools", side_effect=[[{"PoolId": "pool-1", "Status": "CREATING"}], []]),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -646,8 +646,8 @@ def test_present_activation_wait_fails_when_a_seen_pool_disappears(changed):
 def test_present_activation_wait_polls_until_a_new_pool_is_visible():
     module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(plugin.time, "sleep"),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
+        patch.object(pinpoint_sms_voice.time, "sleep"),
         patch.object(plugin, "describe_pools", side_effect=[[], [{"PoolId": "pool-1", "Status": "ACTIVE"}]]),
     ):
         result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
@@ -659,7 +659,7 @@ def test_absent_activation_wait_accepts_external_deletion():
     module = FakeModule({"state": "absent", "wait_delay": 1, "wait_timeout": 10})
     deleting = {"PoolId": "pool-1", "Status": "DELETING"}
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(plugin, "describe_pools", return_value=[deleting]),
     ):
         result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
@@ -670,7 +670,7 @@ def test_absent_activation_wait_accepts_external_deletion():
 def test_absent_activation_wait_accepts_disappearing_pool():
     module = FakeModule({"state": "absent", "wait_delay": 1, "wait_timeout": 10})
     with (
-        patch.object(plugin.time, "monotonic", side_effect=[0, 1]),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
         patch.object(plugin, "describe_pools", return_value=[]),
     ):
         result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
@@ -1068,8 +1068,8 @@ def test_wait_timeout_after_create_reports_changed():
     with (
         patch.object(plugin, "find_pool", return_value=None),
         patch.object(plugin, "describe_pools", return_value=[active_pool(Status="CREATING")]),
-        patch.object(plugin.time, "sleep"),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 0, 2]),
+        patch.object(pinpoint_sms_voice.time, "sleep"),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 0, 0, 2]),
         pytest.raises(ModuleFail) as raised,
     ):
         run_ensure_present(client, module)
@@ -1082,8 +1082,8 @@ def test_wait_timeout_before_any_change_reports_unchanged():
     module = FakeModule(present_params(tags=None, wait=True))
     with (
         patch.object(plugin, "describe_pools", return_value=[active_pool(Status="CREATING")]),
-        patch.object(plugin.time, "sleep"),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 0, 2]),
+        patch.object(pinpoint_sms_voice.time, "sleep"),
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 0, 0, 2]),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.wait_for_pool_active(Mock(), module, "pool-1")

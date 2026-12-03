@@ -275,8 +275,6 @@ state:
   type: str
 """
 
-import time
-
 try:
     from botocore.exceptions import BotoCoreError, ClientError
 except ImportError:
@@ -308,6 +306,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.pinpoint_sms_voice imp
     list_pool_origination_identities,
     list_tags,
     predicted_origination_identity,
+    wait_for_active,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
     query_list,
@@ -323,8 +322,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
 from ansible_collections.linuxhq.aws.plugins.module_utils.validation import require_non_blank
 from ansible_collections.linuxhq.aws.plugins.module_utils.wait import (
     require_positive_wait_bounds,
-    sleep_until_next_poll,
-    wait_deadline,
 )
 
 
@@ -392,50 +389,15 @@ def get_pool_by_id(client, module, pool_id, changed=False):
 
 def wait_for_pool_active(client, module, pool_id, changed=False):
     """Wait for a pool; changed reports whether the pool was already modified, for failure results."""
-    deadline = wait_deadline(module)
-    pool = {}
-    seen = False
-
-    while time.monotonic() < deadline:
-        pool = describe_pool(client, module, pool_id, changed=changed)
-        if pool is None and module.params["state"] == "absent":
-            return {}
-
-        # A pool missing before it is first seen may not be visible yet, so only a later absence is a deletion.
-        if pool is None and seen:
-            module.fail_json(
-                changed=changed,
-                msg=f"AWS End User Messaging SMS phone pool {pool_id} was deleted while waiting for it to become active",
-                pool_id=pool_id,
-            )
-
-        seen = seen or pool is not None
-        pool = pool or {}
-        status = pool.get("Status")
-
-        if status == "ACTIVE":
-            return pool
-
-        if status == "DELETING":
-            if module.params["state"] == "absent":
-                return pool
-
-            module.fail_json(
-                changed=changed,
-                msg=f"AWS End User Messaging SMS phone pool {pool_id} was deleted before becoming active",
-                pool=boto3_resource_to_ansible_dict(pool, transform_tags=False, force_tags=False),
-                pool_id=pool_id,
-                status=status,
-            )
-
-        sleep_until_next_poll(module, deadline)
-
-    module.fail_json(
+    return wait_for_active(
+        module,
+        lambda: describe_pool(client, module, pool_id, changed=changed),
+        pool_id,
+        "phone pool",
+        "pool",
+        "DELETING",
+        "deleted",
         changed=changed,
-        msg=f"Timed out waiting for AWS End User Messaging SMS phone pool {pool_id} to become active",
-        pool=boto3_resource_to_ansible_dict(pool, transform_tags=False, force_tags=False),
-        pool_id=pool_id,
-        status=pool.get("Status"),
     )
 
 

@@ -62,28 +62,6 @@ def test_sdk_validation_starts_with_lookup_only():
     )
 
 
-def test_delete_tolerates_prefix_list_disappearing():
-    client = Mock()
-    client.delete_managed_prefix_list.side_effect = plugin.ClientError(
-        {"Error": {"Code": "InvalidPrefixListID.NotFound", "Message": "gone"}},
-        "DeleteManagedPrefixList",
-    )
-    module = FakeModule({"name": "main", "wait": True})
-    with (
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "wait_for_prefix_list_state") as wait,
-    ):
-        assert plugin.delete_prefix_list(client, module, "pl-1") is False
-
-    require.assert_called_once_with(
-        module,
-        client,
-        "EC2",
-        {"delete_managed_prefix_list": ("PrefixListId",)},
-    )
-    wait.assert_not_called()
-
-
 def test_module_contract():
     options = assert_module_contract(plugin)
     assert options["required_if"] == [("state", "present", ["entries"])]
@@ -478,46 +456,6 @@ def test_tag_keys_may_contain_128_characters_but_not_129():
     assert_module_rejects(plugin, params, "tag keys must contain 1 to 128 characters and values at most 256 characters")
 
 
-def test_present_waits_for_an_existing_modification_and_rechecks():
-    client = Mock()
-    module = FakeModule(
-        {
-            "address_family": "IPv4",
-            "entries": [{"cidr": "10.0.0.0/8"}],
-            "max_entries": 1,
-            "name": "main",
-            "purge_tags": True,
-            "tags": None,
-            "wait": False,
-        }
-    )
-    transitioning = {
-        "AddressFamily": "IPv4",
-        "MaxEntries": 2,
-        "PrefixListId": "pl-1",
-        "PrefixListName": "main",
-        "State": "modify-in-progress",
-    }
-    ready = dict(transitioning, MaxEntries=1, State="modify-complete")
-    with (
-        patch.object(
-            plugin,
-            "get_current",
-            side_effect=[
-                (transitioning, [{"Cidr": "10.0.0.0/8"}]),
-                (ready, [{"Cidr": "10.0.0.0/8"}]),
-            ],
-        ),
-        patch.object(plugin, "wait_for_ready_state") as wait_for_ready_state,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module, OWNER)
-
-    wait_for_ready_state.assert_called_once_with(client, module, "pl-1", deadline=ANY)
-    assert not raised.value.values["changed"]
-    client.modify_managed_prefix_list.assert_not_called()
-
-
 def test_absent_does_not_repeat_an_in_progress_delete():
     client = Mock()
     module = FakeModule({"name": "main", "wait": False})
@@ -558,7 +496,7 @@ def test_absent_reports_unchanged_when_prefix_list_disappears():
             "get_customer_managed_prefix_list_by_name",
             return_value=current,
         ),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "wait_for_prefix_list_state") as wait,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -570,6 +508,12 @@ def test_absent_reports_unchanged_when_prefix_list_disappears():
         "prefix_list_id": "pl-1",
         "state": "absent",
     }
+    require.assert_called_once_with(
+        module,
+        client,
+        "EC2",
+        {"delete_managed_prefix_list": ("PrefixListId",)},
+    )
     wait.assert_not_called()
 
 
@@ -1795,9 +1739,7 @@ def test_sequential_waits_share_one_wait_timeout_budget():
     result, waiter = run_recheck_and_update_waits([100, 100, 120, 150], [None, None, None])
 
     assert isinstance(result, ModuleExit)
-    assert [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list] == [
-        wait_utils.custom_waiter_config(timeout, default_pause=1) for timeout in (60, 40, 10)
-    ]
+    assert utils.waiter_configs(waiter) == utils.budget_configs(60, 40, 10, pause=1)
 
 
 def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():

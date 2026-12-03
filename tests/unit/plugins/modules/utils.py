@@ -127,8 +127,8 @@ def waiter_configs(waiter):
     return [wait_call.kwargs["WaiterConfig"] for wait_call in waiter.wait.call_args_list]
 
 
-def budget_configs(*timeouts):
-    return [wait_utils.custom_waiter_config(timeout, default_pause=5) for timeout in timeouts]
+def budget_configs(*timeouts, pause=5):
+    return [wait_utils.custom_waiter_config(timeout, default_pause=pause) for timeout in timeouts]
 
 
 def sdk_error():

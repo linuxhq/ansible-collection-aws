@@ -13,7 +13,15 @@ from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
     is_boto3_error_code,
     paginated_query_with_retries,
 )
-from ansible_collections.amazon.aws.plugins.module_utils.transformation import scrub_none_parameters
+from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
+    boto3_resource_to_ansible_dict,
+    scrub_none_parameters,
+)
+
+from ansible_collections.linuxhq.aws.plugins.module_utils.wait import (
+    sleep_until_next_poll,
+    wait_deadline,
+)
 
 # Bounded checks that a resource a creation with a caller client token returned exists.
 REPLAY_CHECKS = 3
@@ -36,6 +44,70 @@ def is_replayed_deleted_resource(lookup, deleted_status):
             time.sleep(REPLAY_CHECK_DELAY)
 
     return True
+
+
+def wait_for_active(module, lookup, resource_id, noun, result_key, deleted_status, missing_verb, changed=False):
+    """Wait for a resource to become ACTIVE and return it, or fail.
+
+    lookup returns the described resource or None. noun names it in messages, such as "phone pool", and result_key
+    names it in failure results, such as "pool", beside a <result_key>_id key. A resource reaching deleted_status, or
+    missing after it was seen, fails as missing_verb, such as "deleted". With state=absent, a missing resource returns
+    {} and one in deleted_status is returned. changed reports whether the resource was already modified, for failure
+    results.
+    """
+    deadline = wait_deadline(module)
+    resource = {}
+    seen = False
+    id_key = f"{result_key}_id"
+
+    while time.monotonic() < deadline:
+        found = lookup()
+        if found is None and module.params["state"] == "absent":
+            return {}
+
+        # A resource missing before it is first seen may not be visible yet, so only a later absence counts.
+        if found is None and seen:
+            module.fail_json(
+                changed=changed,
+                msg=(
+                    f"AWS End User Messaging SMS {noun} {resource_id} "
+                    f"was {missing_verb} while waiting for it to become active"
+                ),
+                **{id_key: resource_id},
+            )
+
+        seen = seen or found is not None
+        resource = found or {}
+        status = resource.get("Status")
+
+        if status == "ACTIVE":
+            return resource
+
+        if status == deleted_status:
+            if module.params["state"] == "absent":
+                return resource
+
+            module.fail_json(
+                changed=changed,
+                msg=f"AWS End User Messaging SMS {noun} {resource_id} was deleted before becoming active",
+                status=status,
+                **{
+                    result_key: boto3_resource_to_ansible_dict(resource, transform_tags=False, force_tags=False),
+                    id_key: resource_id,
+                },
+            )
+
+        sleep_until_next_poll(module, deadline)
+
+    module.fail_json(
+        changed=changed,
+        msg=f"Timed out waiting for AWS End User Messaging SMS {noun} {resource_id} to become active",
+        status=resource.get("Status"),
+        **{
+            result_key: boto3_resource_to_ansible_dict(resource, transform_tags=False, force_tags=False),
+            id_key: resource_id,
+        },
+    )
 
 
 def unique_resource_ids(identifiers):

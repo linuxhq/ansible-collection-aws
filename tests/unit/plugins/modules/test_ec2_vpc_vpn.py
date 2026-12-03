@@ -276,14 +276,6 @@ def ensure(client, module, connection):
     return result.value.values
 
 
-def test_omitted_options_leave_existing_configuration_unchanged(params, connection):
-    client = Mock()
-    result = ensure(client, FakeModule(params), connection)
-    assert result["changed"] is False
-    assert client.mock_calls == []
-    assert result["vpn_connection"]["tags"]["OwnerTeam"] == "NetworkOps"
-
-
 def test_results_return_generated_secrets_without_mutating_input(connection):
     # Provider data is returned unmodified; callers protect it with task-level no_log.
     original = deepcopy(connection)
@@ -307,6 +299,7 @@ def test_unchanged_connection_returns_secrets_ec2_returned(params, connection, c
         "EXAMPLE_GENERATED_SECRET",
         "EXAMPLE_SECOND_SECRET",
     ]
+    assert result["vpn_connection"]["tags"]["OwnerTeam"] == "NetworkOps"
 
 
 def test_results_omit_a_key_ec2_does_not_return(connection):

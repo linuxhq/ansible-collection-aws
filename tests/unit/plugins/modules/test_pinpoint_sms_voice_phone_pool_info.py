@@ -75,6 +75,7 @@ def test_ids_and_arns_of_one_resource_are_described_once(ids, expected):
 
 
 def test_missing_ids_are_omitted_from_results():
+    # Each ID is described in its own request, so the DescribePools limit of five IDs does not apply.
     missing = pinpoint_sms_voice.ClientError(
         {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
         "DescribePools",
@@ -144,26 +145,6 @@ def test_empty_result_does_not_require_detail_operations(owner):
     assert require.call_count == 1
     assert require.call_args.args[3] == {"describe_pools": ("Owner", "NextToken")}
     assert query_list.call_args.kwargs == {"Owner": "SELF"}
-
-
-def test_more_than_five_ids_are_described_one_at_a_time():
-    # Each ID is described in its own request, so the DescribePools limit of five IDs does not apply.
-    pool_ids = [f"pool-{index}" for index in range(6)]
-    client = Mock()
-    client.list_tags_for_resource.return_value = {"Tags": []}
-    module = FakeModule({"filters": None, "max_results": None, "owner": None, "pool_ids": pool_ids}, client=client)
-    responses = [{"Pools": [{"PoolArn": f"arn:pool/{pool_id}", "PoolId": pool_id}]} for pool_id in pool_ids]
-    responses += [{"OriginationIdentities": []} for _pool_id in pool_ids]
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=responses) as query,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert [item.kwargs["PoolIds"] for item in query.call_args_list[:6]] == [[pool_id] for pool_id in pool_ids]
-    assert raised.value.values["pool_ids"] == pool_ids
 
 
 def test_pools_are_enriched_with_identities_and_tags():

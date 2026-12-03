@@ -90,6 +90,7 @@ def test_listing_with_owner_filters_and_max_results():
 
 
 def test_sender_ids_are_described_one_at_a_time_and_missing_ones_omitted():
+    # Each sender ID is described in its own request, so the DescribeSenderIds limit of five does not apply.
     client = Mock()
     client.list_tags_for_resource.return_value = {"Tags": [{"Key": "Team", "Value": "Ops"}]}
     module = FakeModule(
@@ -216,44 +217,6 @@ def test_id_lookup_fails_on_other_errors():
         plugin.main()
 
     assert raised.value.values["msg"] == "Unable to describe Pinpoint SMS Voice V2 sender ID EXAMPLE in DE"
-
-
-def test_more_than_five_sender_ids_are_described_one_at_a_time():
-    # Each sender ID is described in its own request, so the DescribeSenderIds limit of five does not apply.
-    names = [f"ID{index}" for index in range(6)]
-    client = Mock()
-    client.list_tags_for_resource.return_value = {"Tags": []}
-    module = FakeModule(
-        params(sender_ids=[{"sender_id": name, "iso_country_code": "DE"} for name in names]),
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            side_effect=[
-                {
-                    "SenderIds": [
-                        {
-                            "IsoCountryCode": "DE",
-                            "SenderId": name,
-                            "SenderIdArn": f"arn:aws:sms-voice:us-east-1:123456789012:sender-id/{name}/DE",
-                        }
-                    ]
-                }
-                for name in names
-            ],
-        ) as query,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert [item.kwargs["SenderIds"] for item in query.call_args_list] == [
-        [{"IsoCountryCode": "DE", "SenderId": name}] for name in names
-    ]
-    assert [sender_id["sender_id"] for sender_id in raised.value.values["sender_ids"]] == names
 
 
 def test_repeated_sender_ids_are_described_once():

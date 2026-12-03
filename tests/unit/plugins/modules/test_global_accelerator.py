@@ -4218,9 +4218,7 @@ def test_sequential_waits_share_one_wait_timeout_budget():
     result, waiter = run_recheck_and_update_waits([100, 100, 400], [None, None])
 
     assert isinstance(result, ModuleExit)
-    assert utils.waiter_configs(waiter) == [
-        wait_utils.custom_waiter_config(timeout, default_pause=10) for timeout in (600, 300)
-    ]
+    assert utils.waiter_configs(waiter) == utils.budget_configs(600, 300, pause=10)
 
 
 def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():

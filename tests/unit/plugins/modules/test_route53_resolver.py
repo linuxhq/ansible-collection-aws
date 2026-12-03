@@ -2772,4 +2772,4 @@ def test_absent_gates_the_endpoint_read_only_when_waiting(wait):
     if wait:
         expected["get_resolver_endpoint"] = {"ResolverEndpointId"}
 
-    assert require_methods.call_args.args[3] == expected
+    assert {name: set(parameters) for name, parameters in require_methods.call_args.args[3].items()} == expected

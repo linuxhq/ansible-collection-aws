@@ -735,6 +735,54 @@ vpn_connection:
                   description: The configured value.
                   returned: always
                   type: int
+            phase1_additional_key_exchanges:
+              description: The permitted additional key exchange rounds for phase 1 IKE negotiations.
+              returned: when provided by EC2
+              type: list
+              elements: dict
+              contains:
+                additional_key_exchange_round:
+                  description: The additional key exchange round number.
+                  returned: when provided by EC2
+                  type: int
+                key_exchange_methods:
+                  description: The key exchange method numbers permitted for this round.
+                  returned: when provided by EC2
+                  type: list
+                  elements: dict
+                  contains:
+                    value:
+                      description: The key exchange method number.
+                      returned: when provided by EC2
+                      type: int
+                requirement:
+                  description: Whether this round is required or optional.
+                  returned: when provided by EC2
+                  type: str
+            phase2_additional_key_exchanges:
+              description: The permitted additional key exchange rounds for phase 2 IKE negotiations.
+              returned: when provided by EC2
+              type: list
+              elements: dict
+              contains:
+                additional_key_exchange_round:
+                  description: The additional key exchange round number.
+                  returned: when provided by EC2
+                  type: int
+                key_exchange_methods:
+                  description: The key exchange method numbers permitted for this round.
+                  returned: when provided by EC2
+                  type: list
+                  elements: dict
+                  contains:
+                    value:
+                      description: The key exchange method number.
+                      returned: when provided by EC2
+                      type: int
+                requirement:
+                  description: Whether this round is required or optional.
+                  returned: when provided by EC2
+                  type: str
             dpd_timeout_action:
               description: The action to take after a dead peer detection timeout.
               returned: when provided by EC2

@@ -325,9 +325,12 @@ def main():
             or current_details.get("mail_type")
             or "TRANSACTIONAL",
             "use_case_description": (use_case_description or "").strip(),
-            "website_url": website_url,
         }
     )
+    if ready:
+        # Kept as given, even when blank, so AWS validates it instead of the request omitting it.
+        desired_details["website_url"] = website_url
+
     request = {"ProductionAccessEnabled": True}
     for request_field, details_field in ACCOUNT_DETAILS_REQUEST_FIELDS:
         if details_field in desired_details:

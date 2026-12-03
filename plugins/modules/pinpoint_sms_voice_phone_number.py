@@ -345,7 +345,6 @@ state:
 """
 
 import re
-import time
 
 try:
     from botocore.exceptions import BotoCoreError, ClientError
@@ -379,6 +378,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.pinpoint_sms_voice imp
     list_pool_origination_identities,
     list_tags,
     pool_is_deleting,
+    wait_for_active,
 )
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
     query_list,
@@ -395,8 +395,6 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
 from ansible_collections.linuxhq.aws.plugins.module_utils.validation import require_non_blank
 from ansible_collections.linuxhq.aws.plugins.module_utils.wait import (
     require_positive_wait_bounds,
-    sleep_until_next_poll,
-    wait_deadline,
 )
 
 # Settings AWS gives a requested number when the request omits them, used only to predict check-mode results.
@@ -496,63 +494,24 @@ def get_phone_number(client, module, phone_number_id, changed=False):
 
 def wait_for_phone_number_active(client, module, phone_number_id, tags=None, changed=False):
     """Wait for a phone number; changed reports whether it was already modified, for failure results."""
-    deadline = wait_deadline(module)
-    phone_number = {}
-    seen = False
-
-    while time.monotonic() < deadline:
-        found_phone_number = get_phone_number(client, module, phone_number_id, changed=changed)
-        if found_phone_number is None and module.params["state"] == "absent":
-            return {}
-
-        # A number missing before it is first seen may not be visible yet, so only a later absence is a release.
-        if found_phone_number is None and seen:
-            module.fail_json(
-                changed=changed,
-                msg=(
-                    f"AWS End User Messaging SMS phone number {phone_number_id} "
-                    "was released while waiting for it to become active"
-                ),
-                phone_number_id=phone_number_id,
-            )
-
-        seen = seen or found_phone_number is not None
-        phone_number = found_phone_number or {}
-        status = phone_number.get("Status")
-
-        if status == "ACTIVE":
-            if module.params["state"] == "present":
-                phone_number = dict(phone_number)
-                if tags is None:
-                    tags = ansible_dict_to_boto3_tag_list(
-                        phone_number_tags(client, module, phone_number, changed=changed)
-                    )
-
-                phone_number["Tags"] = tags
-
-            return phone_number
-
-        if status == "DELETED":
-            if module.params["state"] == "absent":
-                return phone_number
-
-            module.fail_json(
-                changed=changed,
-                msg=f"AWS End User Messaging SMS phone number {phone_number_id} was deleted before becoming active",
-                phone_number=boto3_resource_to_ansible_dict(phone_number, transform_tags=False, force_tags=False),
-                phone_number_id=phone_number_id,
-                status=status,
-            )
-
-        sleep_until_next_poll(module, deadline)
-
-    module.fail_json(
+    phone_number = wait_for_active(
+        module,
+        lambda: get_phone_number(client, module, phone_number_id, changed=changed),
+        phone_number_id,
+        "phone number",
+        "phone_number",
+        "DELETED",
+        "released",
         changed=changed,
-        msg=f"Timed out waiting for AWS End User Messaging SMS phone number {phone_number_id} to become active",
-        phone_number=boto3_resource_to_ansible_dict(phone_number, transform_tags=False, force_tags=False),
-        phone_number_id=phone_number_id,
-        status=phone_number.get("Status"),
     )
+    if phone_number.get("Status") == "ACTIVE" and module.params["state"] == "present":
+        phone_number = dict(phone_number)
+        if tags is None:
+            tags = ansible_dict_to_boto3_tag_list(phone_number_tags(client, module, phone_number, changed=changed))
+
+        phone_number["Tags"] = tags
+
+    return phone_number
 
 
 def updatable_settings_delta(module, current):
