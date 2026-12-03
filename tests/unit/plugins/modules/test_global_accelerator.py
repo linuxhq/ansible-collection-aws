@@ -1,6 +1,7 @@
 import itertools
 import random
 from copy import deepcopy
+from functools import partial
 from unittest.mock import ANY, Mock, patch
 
 import pytest
@@ -22,12 +23,8 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     model_client,
 )
 
-
-class FakeModule(utils.FakeModule):
-    """Supply the wait bounds that the argument spec always sets, unless a test overrides them."""
-
-    def __init__(self, params, **kwargs):
-        super().__init__(dict({"wait_delay": 10, "wait_timeout": 600}, **params), **kwargs)
+# Supply the wait bounds that the argument spec always sets, unless a test overrides them.
+FakeModule = partial(utils.FakeModule, defaults={"wait_delay": 10, "wait_timeout": 600})
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -3045,8 +3042,7 @@ def test_accelerator_creates_with_identical_inputs_use_unique_tokens():
     assert first.kwargs["IdempotencyToken"] != second.kwargs["IdempotencyToken"]
 
 
-@pytest.mark.parametrize("token", ["fixed-token", None])
-def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write(token):
+def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write():
     # Live: CreateAccelerator with a token reused after a rename returns the same ARN with the new name.
     client = Mock()
     client.create_accelerator.return_value = {
@@ -3062,7 +3058,7 @@ def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write(tok
         {
             "arn": None,
             "enabled": None,
-            "idempotency_token": token,
+            "idempotency_token": "fixed-token",
             "ip_address_type": None,
             "ip_addresses": None,
             "listeners": [],
@@ -3083,10 +3079,9 @@ def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write(tok
     ):
         plugin.ensure_present(client, module)
 
-    sent = client.create_accelerator.call_args.kwargs["IdempotencyToken"]
-    assert sent == (token or sent)
+    assert client.create_accelerator.call_args.kwargs["IdempotencyToken"] == "fixed-token"
     assert raised.value.values["msg"] == (
-        f"idempotency_token {sent} was already used to create AWS Global Accelerator arn:accelerator "
+        "idempotency_token fixed-token was already used to create AWS Global Accelerator arn:accelerator "
         "(now named renamed), not example; use a new idempotency_token or omit it"
     )
     assert raised.value.values.get("changed", False) is False

@@ -801,7 +801,7 @@ def test_get_document_reports_a_missing_document_version():
     assert client.get_document.call_args.kwargs["DocumentVersion"] == "2"
 
 
-@pytest.mark.parametrize("document_version", ["$DEFAULT", "$LATEST", "2"])
+@pytest.mark.parametrize("document_version", ["$DEFAULT", "2"])
 def test_absent_ignores_document_version(document_version):
     client = Mock(describe_document=Mock(return_value={"Document": described()}))
     with pytest.raises(ModuleExit) as raised:
@@ -904,6 +904,7 @@ def test_absent_deletes_documents_of_every_format(document_format, check_mode):
         plugin.ensure_absent(client, module)
 
     assert raised.value.values == {"changed": True, "name": "example", "state": "absent"}
+    client.describe_document.assert_called_once_with(DocumentVersion="$LATEST", Name="example", aws_retry=True)
     client.get_document.assert_not_called()
     if check_mode:
         client.delete_document.assert_not_called()

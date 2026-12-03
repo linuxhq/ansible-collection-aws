@@ -1,4 +1,5 @@
 import copy
+from functools import partial
 from unittest.mock import ANY, Mock, call, patch
 
 import pytest
@@ -18,12 +19,8 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_module_contract,
 )
 
-
-class FakeModule(utils.FakeModule):
-    """Supply the wait bounds that the argument spec always sets, unless a test overrides them."""
-
-    def __init__(self, params, **kwargs):
-        super().__init__(dict({"wait_delay": 15, "wait_timeout": 1200}, **params), **kwargs)
+# Supply the wait bounds that the argument spec always sets, unless a test overrides them.
+FakeModule = partial(utils.FakeModule, defaults={"wait_delay": 15, "wait_timeout": 1200})
 
 
 def eks_params(**overrides):

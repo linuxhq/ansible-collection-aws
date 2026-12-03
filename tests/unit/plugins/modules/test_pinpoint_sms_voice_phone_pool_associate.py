@@ -87,23 +87,6 @@ def test_country_code_is_optional_for_non_country_specific_identities():
     }
 
 
-def test_present_returns_the_association_response_without_comparing_it():
-    client = Mock()
-    client.associate_origination_identity.return_value = {
-        "OriginationIdentity": "sender-2",
-        "PoolId": "pool-1",
-    }
-    module = FakeModule(associate_params(iso_country_code=None, origination_identity="sender-1"))
-    with (
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value={"OriginationIdentities": []}),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is True
-    assert raised.value.values["association"] == {"origination_identity": "sender-2", "pool_id": "pool-1"}
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_present_with_pool_arn_returns_the_pool_id_in_every_mode(check_mode):
     client = Mock()

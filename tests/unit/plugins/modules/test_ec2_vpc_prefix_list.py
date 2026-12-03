@@ -1,3 +1,4 @@
+from functools import partial
 from unittest.mock import ANY, Mock, call, patch
 
 import pytest
@@ -20,11 +21,8 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
 OWNER = "123456789012"
 
 
-class FakeModule(utils.FakeModule):
-    """Supply the wait bounds that the argument spec always sets, unless a test overrides them."""
-
-    def __init__(self, params, **kwargs):
-        super().__init__(dict({"wait_delay": 1, "wait_timeout": 60}, **params), **kwargs)
+# Supply the wait bounds that the argument spec always sets, unless a test overrides them.
+FakeModule = partial(utils.FakeModule, defaults={"wait_delay": 1, "wait_timeout": 60})
 
 
 def test_sdk_validation_starts_with_lookup_only():

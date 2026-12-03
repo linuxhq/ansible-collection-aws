@@ -261,14 +261,19 @@ def test_mismatched_quota_context_fails_before_requesting():
     client.request_service_quota_increase.assert_not_called()
 
 
-def test_missing_applied_and_default_quota_fails():
+@pytest.mark.parametrize(
+    ("context_id", "identifier"),
+    [(None, "ec2/L-1"), ("arn:resource", "ec2/L-1 for arn:resource")],
+)
+def test_missing_quota_fails(context_id, identifier):
     client = Mock()
     client.get_service_quota.side_effect = missing("GetServiceQuota")
     client.get_aws_default_service_quota.side_effect = missing("GetAWSDefaultServiceQuota")
-    result = run(FakeModule(params(), client=client))[0]
+    result = run(FakeModule(params(context_id=context_id), client=client))[0]
 
     assert isinstance(result, ModuleFail)
-    assert result.values["msg"] == "AWS service quota ec2/L-1 does not exist"
+    assert result.values["msg"] == f"AWS service quota {identifier} does not exist"
+    client.request_service_quota_increase.assert_not_called()
 
 
 RESOURCE_SCOPE_QUOTA = {
@@ -318,15 +323,4 @@ def test_context_without_applied_value_at_the_desired_value_is_unchanged():
 
     assert isinstance(result, ModuleExit)
     assert not result.values["changed"]
-    client.request_service_quota_increase.assert_not_called()
-
-
-def test_missing_resource_level_quota_fails():
-    client = Mock()
-    client.get_service_quota.side_effect = missing("GetServiceQuota")
-    client.get_aws_default_service_quota.side_effect = missing("GetAWSDefaultServiceQuota")
-    result = run(FakeModule(params(context_id="arn:resource"), client=client))[0]
-
-    assert isinstance(result, ModuleFail)
-    assert result.values["msg"] == "AWS service quota ec2/L-1 for arn:resource does not exist"
     client.request_service_quota_increase.assert_not_called()

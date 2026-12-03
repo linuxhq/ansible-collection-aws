@@ -34,10 +34,9 @@ def quota_from_response(module, response, identifier, context_id=None, resource_
     """Return the quota in a response; identifier is the quota_identifier that failure messages name."""
     quota = response["Quota"]
     quota_context = quota.get("QuotaContext")
-    if context_id and (quota_context is None or quota_context.get("ContextId") != context_id):
-        module.fail_json(msg=f"AWS Service Quotas returned a mismatched quota context for {identifier}")
-
-    if resource_scope and (quota_context or {}).get("ContextScope", "RESOURCE") != "RESOURCE":
+    if (context_id and (quota_context is None or quota_context.get("ContextId") != context_id)) or (
+        resource_scope and (quota_context or {}).get("ContextScope", "RESOURCE") != "RESOURCE"
+    ):
         module.fail_json(msg=f"AWS Service Quotas returned a mismatched quota context for {identifier}")
 
     return quota

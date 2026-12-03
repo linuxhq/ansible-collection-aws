@@ -21,17 +21,17 @@ def error(code, operation):
 
 
 @pytest.mark.parametrize(
-    ("response", "context_id", "message"),
+    ("response", "context_id"),
     [
-        ({"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "wrong"}}}, "expected", "mismatched quota context"),
-        ({"Quota": {"Value": 5.0}}, "expected", "mismatched quota context"),
+        ({"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "wrong"}}}, "expected"),
+        ({"Quota": {"Value": 5.0}}, "expected"),
     ],
 )
-def test_quota_from_response_rejects_invalid_response(response, context_id, message):
+def test_quota_from_response_rejects_invalid_response(response, context_id):
     with pytest.raises(ModuleFail) as raised:
         quota_from_response(FakeModule({}), response, "ec2/L-1 for expected", context_id)
 
-    assert message in raised.value.values["msg"]
+    assert "mismatched quota context" in raised.value.values["msg"]
 
 
 def test_quota_from_response_rejects_a_non_resource_scope():
@@ -72,12 +72,13 @@ def test_get_quota_falls_back_to_the_default_quota():
     client.get_aws_default_service_quota.assert_called_once_with(QuotaCode="L-1", ServiceCode="ec2", aws_retry=True)
 
 
-def test_get_quota_returns_none_when_the_default_quota_is_missing():
+@pytest.mark.parametrize("context_id", [None, "arn:context"])
+def test_get_quota_returns_none_when_the_default_quota_is_missing(context_id):
     client = Mock()
     client.get_service_quota.side_effect = error("NoSuchResourceException", "GetServiceQuota")
     client.get_aws_default_service_quota.side_effect = error("NoSuchResourceException", "GetAWSDefaultServiceQuota")
 
-    assert get_quota(client, FakeModule({}), "ec2", "L-1") is None
+    assert get_quota(client, FakeModule({}), "ec2", "L-1", context_id) is None
 
 
 RESOURCE_SCOPE_QUOTA = {
@@ -112,14 +113,6 @@ def test_get_quota_falls_back_to_the_default_quota_for_a_context():
     assert get_quota(client, FakeModule({}), "ec2", "L-1", "arn:context") == default
     assert client.get_service_quota.call_count == 2
     client.get_aws_default_service_quota.assert_called_once_with(QuotaCode="L-1", ServiceCode="ec2", aws_retry=True)
-
-
-def test_get_quota_returns_none_when_a_context_quota_is_missing():
-    client = Mock()
-    client.get_service_quota.side_effect = error("NoSuchResourceException", "GetServiceQuota")
-    client.get_aws_default_service_quota.side_effect = error("NoSuchResourceException", "GetAWSDefaultServiceQuota")
-
-    assert get_quota(client, FakeModule({}), "ec2", "L-1", "arn:context") is None
 
 
 def test_get_quota_rejects_an_invalid_context_fallback():

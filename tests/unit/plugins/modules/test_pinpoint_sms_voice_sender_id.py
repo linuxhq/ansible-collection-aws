@@ -582,10 +582,11 @@ def test_describe_error_is_reported(state):
 
 
 def test_describe_returns_the_described_sender_id_without_comparing_it():
-    module = FakeModule(params(), client=model_mock_client("pinpoint-sms-voice-v2"))
-    other = described(SenderId="OTHER")
-    with patch.object(plugin, "paginated_query_with_retries", return_value={"SenderIds": [other]}):
-        assert plugin.get_sender_id(module._client, module) == other
+    module = FakeModule(params(sender_id="Example"), client=model_mock_client("pinpoint-sms-voice-v2"))
+    # Live: DescribeSenderIds finds a sender ID in any letter case and returns it in uppercase.
+    stored = described(SenderId="EXAMPLE")
+    with patch.object(plugin, "paginated_query_with_retries", return_value={"SenderIds": [stored]}):
+        assert plugin.get_sender_id(module._client, module) == stored
 
 
 def test_list_tags_error_is_reported():

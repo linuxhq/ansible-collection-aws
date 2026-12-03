@@ -829,6 +829,13 @@ def ensure_present(client, module):
             transit_gateway_route_table_id=route_table_identifier,
         )
 
+    if route_table is not None and route_table["State"] in ROUTE_TABLE_DELETED_STATES:
+        module.fail_json(
+            msg=f"EC2 transit gateway route table {route_table_id(route_table)} is {route_table['State']}",
+            transit_gateway_route_table=normalize_route_table(route_table),
+            transit_gateway_route_table_id=route_table_id(route_table),
+        )
+
     attachment_ids = route_attachment_ids(desired_routes)
     if attachment_ids:
         require_route_attachments(
@@ -874,12 +881,6 @@ def ensure_present(client, module):
                 route_table = wait_for_route_table(
                     client, module, route_table_id(route_table), {"available"}, changed=True, deadline=deadline
                 )
-    elif route_table["State"] in ROUTE_TABLE_DELETED_STATES:
-        module.fail_json(
-            msg=f"EC2 transit gateway route table {route_table_id(route_table)} is {route_table['State']}",
-            transit_gateway_route_table=normalize_route_table(route_table),
-            transit_gateway_route_table_id=route_table_id(route_table),
-        )
     elif route_table.get("State") == "pending" and (module.params["wait"] or manage_routes):
         if module.check_mode:
             # A real run waits for the pending table to become available.

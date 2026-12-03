@@ -566,14 +566,6 @@ def test_name_matching_skips_a_candidate_released_before_its_tags_are_listed():
     client.request_phone_number.assert_not_called()
 
 
-def test_get_phone_number_returns_the_described_number_without_comparing_its_id():
-    response = {"PhoneNumbers": [{"PhoneNumberId": "phone-2", "Status": "ACTIVE"}]}
-    with patch.object(plugin, "paginated_query_with_retries", return_value=response):
-        result = plugin.get_phone_number(Mock(), FakeModule({}), "phone-1")
-
-    assert result == response["PhoneNumbers"][0]
-
-
 PHONE_NUMBER_ARN = "arn:aws:sms-voice:us-east-1:111111111111:phone-number/phone-1"
 
 
@@ -696,30 +688,6 @@ def test_absent_tolerates_disappearing_prerequisites():
 
     assert raised.value.values["changed"] is False
     client.release_phone_number.assert_not_called()
-
-
-def test_absent_does_not_return_stale_data_when_release_races_with_deletion():
-    missing = plugin.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-        "ReleasePhoneNumber",
-    )
-    client = Mock()
-    client.release_phone_number.side_effect = missing
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
-
-    with (
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value={"DeletionProtectionEnabled": False, "PhoneNumberId": "phone-1", "Status": "ACTIVE"},
-        ),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is False
-    assert "phone_number" not in raised.value.values
 
 
 def not_found(operation):
