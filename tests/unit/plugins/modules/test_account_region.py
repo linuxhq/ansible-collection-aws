@@ -9,6 +9,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    sdk_error,
 )
 
 
@@ -253,7 +254,7 @@ def test_status_failure_after_mutation_reports_changed(state, previous, mutation
     client = Mock()
     client.get_region_opt_status.side_effect = [
         {"RegionOptStatus": previous},
-        plugin.ClientError({"Error": {"Code": "InternalServerException", "Message": "boom"}}, "GetRegionOptStatus"),
+        sdk_error(),
     ]
     with (
         patch.object(plugin, "require_client_methods"),

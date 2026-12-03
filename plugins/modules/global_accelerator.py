@@ -176,8 +176,11 @@ options:
               weight:
                 description:
                   - Weight for routing traffic to the endpoint.
+                  - When omitted for a new endpoint, AWS applies a weight of
+                    C(128).
+                  - When omitted for an existing endpoint, the existing value is
+                    left unchanged.
                   - This must be between C(0) and C(255).
-                default: 128
                 type: int
             type: list
           endpoint_group_region:
@@ -1216,7 +1219,7 @@ def endpoint_group_requires_update(current, desired, scope=None):
                 return True
 
             matched_ids.add(endpoint_id)
-            if configuration["weight"] != endpoint.get("weight"):
+            if configuration["weight"] is not None and configuration["weight"] != endpoint.get("weight"):
                 return True
 
             if configuration["client_ip_preservation_enabled"] is not None and configuration[
@@ -1236,10 +1239,10 @@ def endpoint_group_request(desired):
     if desired["endpoint_configurations"] is not None:
         configurations = []
         for configuration in desired["endpoint_configurations"]:
-            entry = {
-                "EndpointId": configuration["endpoint_id"],
-                "Weight": configuration["weight"],
-            }
+            entry = {"EndpointId": configuration["endpoint_id"]}
+            if configuration["weight"] is not None:
+                entry["Weight"] = configuration["weight"]
+
             if configuration["client_ip_preservation_enabled"] is not None:
                 entry["ClientIPPreservationEnabled"] = configuration["client_ip_preservation_enabled"]
 
@@ -1375,9 +1378,12 @@ def predicted_endpoint_group(current, desired, default_health_check_port=None, s
             if endpoint_id not in current_endpoints:
                 endpoint_id = listed_endpoint_id(endpoint_id, scope)
 
-            # Live, UpdateEndpointGroup keeps the stored client IP preservation of an endpoint that omits it.
-            endpoint = dict(current_endpoints.get(endpoint_id) or {}, endpoint_id=endpoint_id)
-            endpoint["weight"] = configuration["weight"]
+            # Live, UpdateEndpointGroup keeps the stored weight and client IP preservation of an endpoint that omits
+            # them. AWS gives a new endpoint that omits its weight a weight of 128.
+            endpoint = dict(current_endpoints.get(endpoint_id) or {"weight": 128}, endpoint_id=endpoint_id)
+            if configuration["weight"] is not None:
+                endpoint["weight"] = configuration["weight"]
+
             if configuration["client_ip_preservation_enabled"] is not None:
                 endpoint["client_ip_preservation_enabled"] = configuration["client_ip_preservation_enabled"]
 
@@ -1866,7 +1872,8 @@ def ensure_listeners(client, module, accelerator_arn, mutated=False, deadline=No
     """Reconcile listeners; mutated reports earlier modifications, for failure results.
 
     plan is the plan_listener_writes result when the caller already listed the accelerator's listeners and checked
-    them, and endpoint_groups holds the endpoint groups listed for it.
+    them, and endpoint_groups holds the endpoint groups listed for it. Returns whether anything changed, the
+    listeners, and whether a write followed the last wait for deployment, which leaves the accelerator deploying.
     """
     if endpoint_groups is None:
         endpoint_groups = {}
@@ -1919,22 +1926,36 @@ def ensure_listeners(client, module, accelerator_arn, mutated=False, deadline=No
 
     # Port overrides this run removes are released before the listener writes they would conflict with.
     released = False
-    if not module.check_mode:
-        for current, desired in matched + updates:
-            if desired is None or desired["endpoint_groups"] is None:
-                continue
+    for current, desired in matched + updates:
+        if desired is None or desired["endpoint_groups"] is None:
+            continue
 
-            current_groups = endpoint_groups[current["listener_arn"]]
-            releases = port_override_releases(
-                module, current_groups, desired["endpoint_groups"], desired["port_ranges"], written_port_ranges
-            )
-            if releases:
-                mutated = release_port_overrides(client, module, current_groups, releases, changed=mutated)
-                released = True
+        current_groups = endpoint_groups[current["listener_arn"]]
+        releases = port_override_releases(
+            module, current_groups, desired["endpoint_groups"], desired["port_ranges"], written_port_ranges
+        )
+        if not releases:
+            continue
+
+        released = True
+        if not module.check_mode:
+            mutated = release_port_overrides(client, module, current_groups, releases, changed=mutated)
+            continue
+
+        # Check mode predicts the endpoint groups the release leaves, which the endpoint group writes start from.
+        for group, kept in releases:
+            index = current_groups.index(group)
+            if kept is None:
+                current_groups.pop(index)
+            else:
+                current_groups[index] = dict(group, port_overrides=kept)
 
     if released:
         changed = True
-        wait_for_accelerator(client, module, accelerator_arn, "accelerator_deployed", changed=True, deadline=deadline)
+        if not module.check_mode:
+            wait_for_accelerator(
+                client, module, accelerator_arn, "accelerator_deployed", changed=True, deadline=deadline
+            )
 
     # Each entry also records the port AWS checks health on by default: the first port of the ranges in the order AWS
     # stores them, which is the listed order, or the sorted order in which this run sends them.
@@ -2054,12 +2075,14 @@ def ensure_listeners(client, module, accelerator_arn, mutated=False, deadline=No
             )
             mutated = True
 
-    if (
-        changed
-        and not module.check_mode
-        and any(item[1] and item[1]["endpoint_groups"] is not None for item in result_listeners)
-    ):
-        wait_for_accelerator(client, module, accelerator_arn, "accelerator_deployed", changed=True, deadline=deadline)
+    # Live, a listener or endpoint group write leaves the accelerator deploying until the next wait.
+    deploying = changed
+    if changed and any(item[1] and item[1]["endpoint_groups"] is not None for item in result_listeners):
+        deploying = False
+        if not module.check_mode:
+            wait_for_accelerator(
+                client, module, accelerator_arn, "accelerator_deployed", changed=True, deadline=deadline
+            )
 
     results = []
     for index in endpoint_group_order:
@@ -2076,13 +2099,14 @@ def ensure_listeners(client, module, accelerator_arn, mutated=False, deadline=No
                 accelerator_arn=accelerator_arn,
             )
             changed = changed or endpoint_groups_changed
+            deploying = deploying or endpoint_groups_changed
             mutated = mutated or (endpoint_groups_changed and not module.check_mode)
             result["endpoint_groups"] = result_groups
 
         results.append(result)
 
     results = sorted(results, key=listener_identity)
-    return changed, results
+    return changed, results, deploying
 
 
 def ensure_absent(client, module):
@@ -2420,7 +2444,7 @@ def ensure_present(client, module, deadline=None):
                 deadline=deadline,
             )
 
-        listeners_changed, listeners = ensure_listeners(
+        listeners_changed, listeners, deploying = ensure_listeners(
             client,
             module,
             accelerator.get("AcceleratorArn"),
@@ -2431,6 +2455,9 @@ def ensure_present(client, module, deadline=None):
         )
         changed = changed or listeners_changed
         mutated = mutated or (listeners_changed and not module.check_mode)
+        # Without a wait, a run returns the status its listener and endpoint group writes left the accelerator in.
+        if listeners_changed and not module.params["wait"]:
+            accelerator = dict(accelerator, Status="IN_PROGRESS" if deploying else "DEPLOYED")
 
     if module.params["wait"] and not module.check_mode and mutated:
         accelerator_arn = accelerator["AcceleratorArn"]
@@ -2508,7 +2535,7 @@ def main():
                                         "required": True,
                                         "type": "str",
                                     },
-                                    "weight": {"default": 128, "type": "int"},
+                                    "weight": {"type": "int"},
                                 },
                                 "type": "list",
                             },
@@ -2683,7 +2710,7 @@ def main():
 
                     endpoint_ids.add(endpoint_key(endpoint_id))
 
-                    if not 0 <= configuration["weight"] <= 255:
+                    if configuration["weight"] is not None and not 0 <= configuration["weight"] <= 255:
                         module.fail_json(
                             msg=f"Endpoint group {region} endpoint_configurations weight must be between 0 and 255"
                         )

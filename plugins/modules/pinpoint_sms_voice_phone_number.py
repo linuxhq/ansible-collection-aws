@@ -680,8 +680,6 @@ def ensure_absent(client, module):
                 exit_result(module, False, None)
 
         pool_id = current.get("PoolId")
-        if pool_id:
-            require_not_last_pool_phone_number(client, module, current)
 
         # Every write is checked before the first one, so an older botocore fails without modifying anything.
         methods = {"release_phone_number": ("PhoneNumberId",)}

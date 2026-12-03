@@ -405,7 +405,7 @@ def main():
         current = describe_ssm_document(module, client, name, **describe_request)
         # DescribeDocument and ListDocuments both return the document's tags, so no separate tag listing is needed.
         document_tags = (
-            [(name, current.get("Tags", []))]
+            [(name, current["Tags"])]
             if current and format_available(current["DocumentFormat"], document_format)
             else []
         )

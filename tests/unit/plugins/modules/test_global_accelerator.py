@@ -74,7 +74,7 @@ def test_listener_consolidation_releases_conflicting_ports_first(check_mode):
             plugin, "wait_for_accelerator", side_effect=lambda *args, **kwargs: operations.append(("wait", None))
         ),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     assert len(listeners) == 1
@@ -716,7 +716,7 @@ def test_created_listener_endpoint_groups_are_created_without_listing_them():
         patch.object(plugin, "get_endpoint_groups") as get_endpoint_groups,
         patch.object(plugin, "wait_for_accelerator"),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     get_endpoint_groups.assert_not_called()
@@ -783,7 +783,7 @@ def test_check_mode_endpoint_group_create_predicts_the_health_check_port_of_the_
         patch.object(plugin, "get_listeners", return_value=current_listeners),
         patch.object(plugin, "get_endpoint_groups", return_value=[]),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, accelerator_arn)
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, accelerator_arn)
 
     assert changed
     assert listeners[0]["endpoint_groups"] == [
@@ -1243,7 +1243,7 @@ def test_overlapping_listener_moves_update_their_own_listeners(check_mode, arns)
         patch.object(plugin, "wait_for_accelerator"),
         patch.object(plugin, "delete_listener") as delete,
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     # Check mode returns what the real run returns.
     assert changed
@@ -1282,7 +1282,7 @@ def test_unmanaged_endpoint_groups_stay_on_the_listener_whose_ports_overlap(chec
         patch.object(plugin, "wait_for_accelerator"),
         patch.object(plugin, "delete_listener") as delete_listener,
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     delete_endpoint_group.assert_not_called()
     delete_listener.assert_not_called()
@@ -1332,7 +1332,7 @@ def test_listener_creation_without_purge_leaves_unlisted_listeners_unchanged(che
         patch.object(plugin, "wait_for_accelerator"),
         patch.object(plugin, "delete_listener") as delete,
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     client.update_listener.assert_not_called()
@@ -1372,7 +1372,7 @@ def test_unchanged_listeners_listed_unsorted_match_and_return_sorted_ranges(chec
         patch.object(plugin, "get_listeners", return_value=current),
         patch.object(plugin, "wait_for_accelerator") as waiter,
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     sorted_ranges = [{"from_port": 80, "to_port": 81}, {"from_port": 9000, "to_port": 9001}]
     assert not changed
@@ -2177,7 +2177,7 @@ def test_listener_reconciliation_passes_the_accelerator_to_endpoint_group_matchi
         patch.object(plugin, "get_listeners", return_value=[current_listener]),
         patch.object(plugin, "get_endpoint_groups", return_value=[deepcopy(current)]),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, ACCELERATOR_ARN)
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, ACCELERATOR_ARN)
 
     assert changed is False
     assert listeners[0]["endpoint_groups"] == [current]
@@ -2296,7 +2296,7 @@ def test_check_mode_create_predicts_the_listed_id_of_an_ec2_arn(accelerator_arn,
         patch.object(plugin, "get_listeners", return_value=current_listeners),
         patch.object(plugin, "get_endpoint_groups", return_value=[]),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, accelerator_arn)
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, accelerator_arn)
 
     assert changed
     assert listeners[0]["endpoint_groups"][0]["endpoint_descriptions"] == [{"endpoint_id": expected, "weight": 128}]
@@ -2609,6 +2609,60 @@ def test_endpoint_group_weight_update_sends_attachment():
     ]
 
 
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_omitted_weight_keeps_the_stored_weight(check_mode):
+    # Live: UpdateEndpointGroup with Weight omitted keeps the stored weight; AWS gives a new endpoint 128.
+    client = Mock()
+    client.update_endpoint_group.return_value = {
+        "EndpointGroup": {"EndpointGroupArn": "arn:group", "EndpointGroupRegion": "us-east-1"}
+    }
+    module = FakeModule({"purge_endpoint_groups": False}, check_mode=check_mode)
+    stored = {"endpoint_id": "endpoint-1", "weight": 200}
+    current = {
+        "endpoint_descriptions": [stored],
+        "endpoint_group_arn": "arn:group",
+        "endpoint_group_region": "us-east-1",
+    }
+    unchanged = unset_endpoint_group(
+        endpoint_configurations=[
+            {
+                "attachment_arn": None,
+                "client_ip_preservation_enabled": None,
+                "endpoint_id": "endpoint-1",
+                "weight": None,
+            }
+        ],
+        endpoint_group_region="us-east-1",
+    )
+    added = unset_endpoint_group(
+        endpoint_configurations=[
+            unchanged["endpoint_configurations"][0],
+            {
+                "attachment_arn": None,
+                "client_ip_preservation_enabled": None,
+                "endpoint_id": "endpoint-2",
+                "weight": None,
+            },
+        ],
+        endpoint_group_region="us-east-1",
+    )
+
+    assert plugin.ensure_endpoint_groups(client, module, "arn:listener", [unchanged], [current]) == (False, [current])
+    client.update_endpoint_group.assert_not_called()
+
+    changed, groups = plugin.ensure_endpoint_groups(client, module, "arn:listener", [added], [current])
+
+    assert changed
+    if check_mode:
+        client.update_endpoint_group.assert_not_called()
+        assert groups[0]["endpoint_descriptions"] == [stored, {"endpoint_id": "endpoint-2", "weight": 128}]
+    else:
+        assert client.update_endpoint_group.call_args.kwargs["EndpointConfigurations"] == [
+            {"EndpointId": "endpoint-1"},
+            {"EndpointId": "endpoint-2"},
+        ]
+
+
 def test_absent_waits_for_prerequisites_when_wait_is_disabled():
     client = Mock()
     module = FakeModule({"wait": False})
@@ -2726,7 +2780,7 @@ def test_listener_replacement_lists_the_deleted_listener_endpoint_groups_once():
         patch.object(plugin, "wait_for_accelerator"),
         patch.object(plugin, "require_client_methods"),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     assert listeners[0]["listener_arn"] == "arn:new"
@@ -2810,7 +2864,7 @@ def test_accelerator_creation_waits_before_listeners():
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
         patch.object(plugin, "wait_for_accelerator") as wait_for_accelerator,
-        patch.object(plugin, "ensure_listeners", return_value=(True, [])) as ensure_listeners,
+        patch.object(plugin, "ensure_listeners", return_value=(True, [], True)) as ensure_listeners,
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit),
     ):
@@ -2931,7 +2985,7 @@ def test_listener_writes_release_conflicts_then_update_then_create_with_one_toke
         patch.object(plugin, "wait_for_accelerator", side_effect=lambda *args, **kwargs: events.append(("wait",))),
         patch.object(plugin.uuid, "uuid4", side_effect=["token-0", "token-1"]) as uuid4,
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     assert uuid4.call_count == 2
@@ -3144,7 +3198,7 @@ def test_listener_updates_release_ports_before_dependent_expansion(check_mode):
         patch.object(plugin, "wait_for_accelerator", side_effect=wait),
         patch.object(plugin, "delete_listener") as delete,
     ):
-        changed, result = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, result, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     assert len(result) == 2
@@ -3313,6 +3367,62 @@ def test_check_mode_update_predicts_the_status_a_real_run_returns(wait, status):
     assert result.value.values["accelerator"]["name"] == "renamed"
     assert result.value.values["accelerator"]["status"] == status
     assert client.mock_calls == []
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize(
+    "listeners_changed, deploying, status",
+    [(True, True, "IN_PROGRESS"), (True, False, "DEPLOYED"), (False, False, "DEPLOYED")],
+)
+def test_listener_changes_without_a_wait_return_the_deploying_status(check_mode, listeners_changed, deploying, status):
+    # Live: DescribeAccelerator reports IN_PROGRESS right after a listener or endpoint group write.
+    module = FakeModule(accelerator_params(listeners=[]), check_mode=check_mode)
+    client = Mock()
+    with (
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "get_accelerator", return_value=deployed_accelerator()),
+        patch.object(plugin, "get_listeners", return_value=[]),
+        patch.object(plugin, "ensure_listeners", return_value=(listeners_changed, [], deploying)),
+        patch.object(plugin, "wait_for_accelerator") as waiter,
+        pytest.raises(ModuleExit) as result,
+    ):
+        plugin.ensure_present(client, module)
+
+    assert result.value.values["changed"] is listeners_changed
+    assert result.value.values["accelerator"]["status"] == status
+    waiter.assert_not_called()
+
+
+@pytest.mark.parametrize("check_mode", [False, True])
+@pytest.mark.parametrize("groups_changed", [False, True])
+def test_listener_update_reports_deploying_only_for_writes_after_the_last_wait(check_mode, groups_changed):
+    # The update waits for deployment before its declared endpoint groups are reconciled.
+    current = {
+        "client_affinity": "NONE",
+        "listener_arn": "arn:listener",
+        "port_ranges": [{"from_port": 80, "to_port": 80}],
+        "protocol": "TCP",
+    }
+    desired = dict(current, endpoint_groups=[], port_ranges=[{"from_port": 81, "to_port": 81}])
+    del desired["listener_arn"]
+    client = Mock()
+    client.update_listener.return_value = {"Listener": {"ClientAffinity": "NONE", "ListenerArn": "arn:listener"}}
+    module = FakeModule({"purge_endpoint_groups": True, "purge_listeners": True}, check_mode=check_mode)
+    with (
+        patch.object(plugin, "ensure_endpoint_groups", return_value=(groups_changed, [])),
+        patch.object(plugin, "wait_for_accelerator") as waiter,
+    ):
+        changed, _listeners, deploying = plugin.ensure_listeners(
+            client,
+            module,
+            "arn:accelerator",
+            plan=([], [(current, desired)], [], [], [0]),
+            endpoint_groups={"arn:listener": []},
+        )
+
+    assert changed is True
+    assert deploying is groups_changed
+    assert waiter.called is not check_mode
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -3757,7 +3867,7 @@ def test_listener_update_keeps_current_client_affinity_and_returns_the_response(
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "wait_for_accelerator"),
     ):
-        changed, listeners = plugin.ensure_listeners(client, module, "arn:accelerator")
+        changed, listeners, _deploying = plugin.ensure_listeners(client, module, "arn:accelerator")
 
     assert changed
     client.update_listener.assert_called_once_with(
@@ -3920,7 +4030,7 @@ def test_tag_failure_reports_whether_listeners_were_changed(listeners_changed):
     with (
         patch.object(plugin, "get_accelerator", return_value=deployed_accelerator()),
         patch.object(plugin, "get_listeners", return_value=[]),
-        patch.object(plugin, "ensure_listeners", return_value=(listeners_changed, [])),
+        patch.object(plugin, "ensure_listeners", return_value=(listeners_changed, [], listeners_changed)),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -4024,7 +4134,7 @@ def test_tag_limit_allows_up_to_fifty_user_tags(check_mode, current_tags, new_ta
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "require_listener_writes"),
         patch.object(plugin, "require_endpoint_group_writes"),
-        patch.object(plugin, "ensure_listeners", return_value=(False, [])),
+        patch.object(plugin, "ensure_listeners", return_value=(False, [], False)),
         patch.object(plugin, "reconcile_arn_tags") as tagger,
         pytest.raises(ModuleExit) as result,
     ):
@@ -4362,7 +4472,7 @@ def test_port_override_endpoint_port_moves_between_listeners_in_one_run(check_mo
         {"listeners": [taking, releasing], "purge_endpoint_groups": True, "purge_listeners": True},
         check_mode=check_mode,
     )
-    client, delete_endpoint_group, held, (changed, listeners) = run_port_override_move(
+    client, delete_endpoint_group, held, (changed, listeners, _deploying) = run_port_override_move(
         module, {releasing_arn: (80, 80), taking_arn: (443, 443)}, endpoint_groups
     )
 
@@ -4643,11 +4753,13 @@ def test_removed_port_override_is_released_before_a_listener_takes_its_endpoint_
         check_mode=check_mode,
     )
 
-    events, stored, (changed, listeners) = run_listener_writes_against_port_overrides(
+    events, stored, (changed, listeners, deploying) = run_listener_writes_against_port_overrides(
         module, [review_listener("arn:a", 80, 80)], endpoint_groups
     )
 
     assert changed is True
+    # The release and the listener write precede the last wait, and no endpoint group write follows it.
+    assert deploying is False
     assert [single_range(listener) for listener in listeners] == [(80, 80), (8080, 8080)]
     groups = listeners[0]["endpoint_groups"]
     assert [group["port_overrides"] for group in groups] == ([[]] if release == "override-removed" else [])
@@ -4679,11 +4791,13 @@ def test_removed_port_override_is_released_before_its_listener_port_leaves_the_l
         {"listeners": [moved], "purge_endpoint_groups": True, "purge_listeners": True}, check_mode=check_mode
     )
 
-    events, stored, (changed, listeners) = run_listener_writes_against_port_overrides(
+    events, stored, (changed, listeners, deploying) = run_listener_writes_against_port_overrides(
         module, [review_listener("arn:a", 80, 80)], endpoint_groups
     )
 
     assert changed is True
+    # The moved override is written after the last wait.
+    assert deploying is True
     assert listeners[0]["endpoint_groups"][0]["port_overrides"] == [{"endpoint_port": 8080, "listener_port": 81}]
     if check_mode:
         assert events == []
@@ -4845,7 +4959,7 @@ def test_managed_port_overrides_of_kept_listeners_are_released_not_rejected(chec
             "get_endpoint_groups",
             side_effect=lambda client, module, listener_arn, changed=False: endpoint_groups.get(listener_arn, []),
         ),
-        patch.object(plugin, "ensure_listeners", return_value=(True, [])) as ensure_listeners,
+        patch.object(plugin, "ensure_listeners", return_value=(True, [], True)) as ensure_listeners,
         pytest.raises(ModuleExit),
     ):
         plugin.ensure_present(Mock(), module)
@@ -4863,7 +4977,7 @@ def test_purged_listener_holding_an_override_endpoint_port_is_deleted_before_a_l
         check_mode=check_mode,
     )
 
-    events, _stored, (changed, listeners) = run_listener_writes_against_port_overrides(
+    events, _stored, (changed, listeners, _deploying) = run_listener_writes_against_port_overrides(
         module, [dict(review_listener("arn:a", 80, 80), protocol="UDP")], endpoint_groups
     )
 

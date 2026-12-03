@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.modules import sns_sms_attributes as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -10,6 +9,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     ModuleInitialized,
     assert_module_contract,
+    sdk_error,
 )
 
 
@@ -154,7 +154,7 @@ def test_check_mode_omits_cleared_attributes():
 
 
 def test_read_failure_after_setting_attributes_reports_changed():
-    error = ClientError({"Error": {"Code": "InternalError", "Message": "failed"}}, "GetSMSAttributes")
+    error = sdk_error()
     client = Mock(get_sms_attributes=Mock(side_effect=[{"attributes": {}}, error]))
     result, _require = run(FakeModule(params(default_sms_type="Transactional"), client=client))
 
@@ -165,7 +165,7 @@ def test_read_failure_after_setting_attributes_reports_changed():
 
 
 def test_set_failure_reports_unchanged():
-    error = ClientError({"Error": {"Code": "InvalidParameter", "Message": "bad"}}, "SetSMSAttributes")
+    error = sdk_error()
     client = Mock()
     client.get_sms_attributes.return_value = {"attributes": {}}
     client.set_sms_attributes.side_effect = error

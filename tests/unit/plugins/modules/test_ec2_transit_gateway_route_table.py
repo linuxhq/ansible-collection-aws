@@ -1413,14 +1413,10 @@ def test_route_table_wait_timeout_names_target_state():
     )
 
 
-def client_error(operation):
-    return plugin.ClientError({"Error": {"Code": "InternalError", "Message": "failed"}}, operation)
-
-
 @pytest.mark.parametrize(("tags", "changed"), [({"Env": "test"}, True), (None, False)])
 def test_route_failure_reports_whether_tags_were_changed(tags, changed):
     client = Mock()
-    client.create_transit_gateway_route.side_effect = client_error("CreateTransitGatewayRoute")
+    client.create_transit_gateway_route.side_effect = utils.sdk_error()
     module = FakeModule(
         present_params(
             purge_routes=False,

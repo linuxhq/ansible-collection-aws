@@ -103,7 +103,7 @@ previous_region_opt_status:
   returned: always
   type: str
 region_opt_status:
-  description: The current AWS region opt-in status.
+  description: The AWS region opt-in status after the module runs, or the predicted status in check mode.
   returned: always
   type: str
 """

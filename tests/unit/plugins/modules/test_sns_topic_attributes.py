@@ -10,6 +10,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_module_contract,
     documented_returns,
+    sdk_error,
 )
 
 
@@ -142,7 +143,7 @@ def test_check_mode_omits_the_key_when_disabling_encryption():
 
 
 def test_read_failure_after_setting_the_attribute_reports_changed():
-    error = ClientError({"Error": {"Code": "InternalError", "Message": "failed"}}, "GetTopicAttributes")
+    error = sdk_error()
     client = Mock(get_topic_attributes=Mock(side_effect=[{"Attributes": {}}, error]))
     result, _require = run(FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, client=client))
 
@@ -153,7 +154,7 @@ def test_read_failure_after_setting_the_attribute_reports_changed():
 
 
 def test_set_failure_reports_unchanged():
-    error = ClientError({"Error": {"Code": "InvalidParameter", "Message": "bad"}}, "SetTopicAttributes")
+    error = sdk_error()
     client = client_with({})
     client.set_topic_attributes.side_effect = error
     result, _require = run(FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, client=client))
