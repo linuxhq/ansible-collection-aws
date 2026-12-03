@@ -120,7 +120,7 @@ accelerators:
       sample: IPV4
     ip_sets:
       description: The static IP addresses assigned to the accelerator.
-      returned: when returned by AWS
+      returned: always
       type: list
       elements: dict
       contains:
@@ -193,7 +193,7 @@ accelerators:
           contains:
             endpoint_descriptions:
               description: The endpoints in the endpoint group.
-              returned: when returned by AWS
+              returned: always
               type: list
               elements: dict
               contains:

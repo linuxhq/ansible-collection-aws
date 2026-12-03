@@ -1451,80 +1451,47 @@ def main():
     require_positive_wait_bounds(module, always=state == "present")
 
     client = module.client("route53resolver", retry_decorator=AWSRetry.jittered_backoff())
-    method_names = {"list_resolver_endpoints"}
+    methods = {"list_resolver_endpoints": ("Filters", "NextToken")}
     if state == "present":
-        method_names.update(
-            {
-                "associate_resolver_endpoint_ip_address",
-                "create_resolver_endpoint",
-                "disassociate_resolver_endpoint_ip_address",
-                "get_resolver_endpoint",
-                "list_resolver_endpoint_ip_addresses",
-                "list_tags_for_resource",
-                "update_resolver_endpoint",
-            }
+        # Omitted optional settings are sent on neither creation nor update.
+        settings = tuple(
+            parameter
+            for option, parameter in (("protocols", "Protocols"), ("resolver_endpoint_type", "ResolverEndpointType"))
+            if module.params[option] is not None
         )
-        if tags:
-            method_names.add("tag_resource")
-
-        if tags is not None and module.params["purge_tags"]:
-            method_names.add("untag_resource")
-
-    if state == "absent":
-        method_names.add("delete_resolver_endpoint")
-        if module.params["wait"]:
-            method_names.add("get_resolver_endpoint")
-
-    required_method_parameters = {
-        "associate_resolver_endpoint_ip_address": {
-            "IpAddress",
-            "ResolverEndpointId",
-        },
-        "create_resolver_endpoint": {
+        create_parameters = (
             "CreatorRequestId",
             "Direction",
             "IpAddresses",
             "Name",
-            "Protocols",
-            "ResolverEndpointType",
             "SecurityGroupIds",
-            "Tags",
-        },
-        "delete_resolver_endpoint": {"ResolverEndpointId"},
-        "disassociate_resolver_endpoint_ip_address": {
-            "IpAddress",
-            "ResolverEndpointId",
-        },
-        "get_resolver_endpoint": {"ResolverEndpointId"},
-        "list_resolver_endpoint_ip_addresses": {"NextToken", "ResolverEndpointId"},
-        "list_resolver_endpoints": {"Filters", "NextToken"},
-        "list_tags_for_resource": {"NextToken", "ResourceArn"},
-        "tag_resource": {"ResourceArn", "Tags"},
-        "untag_resource": {"ResourceArn", "TagKeys"},
-        "update_resolver_endpoint": {
-            "Protocols",
-            "ResolverEndpointId",
-            "ResolverEndpointType",
-        },
-    }
-    if tags is None:
-        required_method_parameters["create_resolver_endpoint"].discard("Tags")
+        ) + settings
+        if tags is not None:
+            create_parameters += ("Tags",)
 
-    # Omitted optional settings are sent on neither creation nor update.
-    for option, parameter in (("protocols", "Protocols"), ("resolver_endpoint_type", "ResolverEndpointType")):
-        if module.params[option] is None:
-            required_method_parameters["create_resolver_endpoint"].discard(parameter)
-            required_method_parameters["update_resolver_endpoint"].discard(parameter)
+        update_parameters = ("ResolverEndpointId",) + settings
+        if module.params["resolver_endpoint_type"] == "DUALSTACK":
+            update_parameters += ("UpdateIpAddresses",)
 
-    if module.params["resolver_endpoint_type"] == "DUALSTACK":
-        required_method_parameters["update_resolver_endpoint"].add("UpdateIpAddresses")
+        methods["associate_resolver_endpoint_ip_address"] = ("IpAddress", "ResolverEndpointId")
+        methods["create_resolver_endpoint"] = create_parameters
+        methods["disassociate_resolver_endpoint_ip_address"] = ("IpAddress", "ResolverEndpointId")
+        methods["get_resolver_endpoint"] = ("ResolverEndpointId",)
+        methods["list_resolver_endpoint_ip_addresses"] = ("NextToken", "ResolverEndpointId")
+        methods["list_tags_for_resource"] = ("NextToken", "ResourceArn")
+        methods["update_resolver_endpoint"] = update_parameters
+        if tags:
+            methods["tag_resource"] = ("ResourceArn", "Tags")
 
-    require_client_methods(
-        module,
-        client,
-        "Route53 Resolver",
-        {name: required_method_parameters[name] for name in method_names},
-    )
+        if tags is not None and module.params["purge_tags"]:
+            methods["untag_resource"] = ("ResourceArn", "TagKeys")
+
+    if state == "absent":
+        methods["delete_resolver_endpoint"] = ("ResolverEndpointId",)
+        if module.params["wait"]:
+            methods["get_resolver_endpoint"] = ("ResolverEndpointId",)
+
+    require_client_methods(module, client, "Route53 Resolver", methods)
 
     if state == "present":
         ensure_present(client, module)

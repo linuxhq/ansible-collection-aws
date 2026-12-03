@@ -78,6 +78,7 @@ def test_ids_and_arns_of_one_resource_are_described_once(ids, expected):
 
 
 def test_missing_ids_are_omitted_from_results():
+    # Each ID is described in its own request, so the DescribePhoneNumbers limit of five IDs does not apply.
     missing = pinpoint_sms_voice.ClientError(
         {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
         "DescribePhoneNumbers",
@@ -182,34 +183,6 @@ def test_empty_result_does_not_require_tag_operations(owner):
 
     assert require.call_args.args[3] == {"describe_phone_numbers": ("Owner", "NextToken")}
     assert query_list.call_args.kwargs == {"Owner": "SELF"}
-
-
-def test_more_than_five_ids_are_described_one_at_a_time():
-    # Each ID is described in its own request, so the DescribePhoneNumbers limit of five IDs does not apply.
-    phone_number_ids = [f"phone-{index}" for index in range(6)]
-    client = Mock()
-    client.list_tags_for_resource.return_value = {"Tags": []}
-    module = FakeModule(
-        {"filters": None, "max_results": None, "owner": None, "phone_number_ids": phone_number_ids},
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            side_effect=[
-                {"PhoneNumbers": [{"PhoneNumberArn": f"arn:phone/{phone_number_id}", "PhoneNumberId": phone_number_id}]}
-                for phone_number_id in phone_number_ids
-            ],
-        ) as query,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert [item.kwargs["PhoneNumberIds"] for item in query.call_args_list] == [[item] for item in phone_number_ids]
-    assert raised.value.values["phone_number_ids"] == phone_number_ids
 
 
 def test_phone_numbers_are_enriched_with_tags():

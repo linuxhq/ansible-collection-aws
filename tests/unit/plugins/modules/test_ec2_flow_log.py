@@ -692,9 +692,12 @@ def test_supplied_traffic_type_replaces_a_flow_log_of_another_traffic_type():
 
 def test_traffic_type_is_handled_for_every_resource_type():
     shapes = Loader().load_service_model("ec2", "service-2")["shapes"]
-    resource_types = set(shapes["FlowLogsResourceType"]["enum"])
+    sdk_resource_types = set(shapes["FlowLogsResourceType"]["enum"])
+    choices = set(assert_module_contract(plugin)["argument_spec"]["resource_type"]["choices"])
 
-    assert set(plugin.TRAFFIC_TYPE_RESOURCE_TYPES) | set(plugin.TRANSIT_GATEWAY_RESOURCE_TYPES) == resource_types
+    # The Cloud WAN types (CoreNetwork, CoreNetworkEdge, CoreNetworkAttachment) are intentionally unsupported.
+    assert choices <= sdk_resource_types
+    assert set(plugin.TRAFFIC_TYPE_RESOURCE_TYPES) | set(plugin.TRANSIT_GATEWAY_RESOURCE_TYPES) == choices
     assert not set(plugin.TRAFFIC_TYPE_RESOURCE_TYPES) & set(plugin.TRANSIT_GATEWAY_RESOURCE_TYPES)
 
 

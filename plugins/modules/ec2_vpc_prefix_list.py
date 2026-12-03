@@ -797,7 +797,7 @@ def update_prefix_list(client, module, owner_id, current, current_entries, desir
 
 
 def describe_prefix_list(client, module, prefix_list_id, changed=False):
-    prefix_lists = query_list(
+    return query_list(
         module,
         client,
         "describe_managed_prefix_lists",
@@ -805,11 +805,7 @@ def describe_prefix_list(client, module, prefix_list_id, changed=False):
         f"Unable to describe EC2 VPC managed prefix list {prefix_list_id}",
         changed=changed,
         PrefixListIds=[prefix_list_id],
-    )
-    if len(prefix_lists) != 1:
-        module.fail_json(changed=changed, msg=f"EC2 did not return managed prefix list {prefix_list_id}")
-
-    return prefix_lists[0]
+    )[0]
 
 
 def modify_prefix_list(client, module, current, changed=False, **kwargs):

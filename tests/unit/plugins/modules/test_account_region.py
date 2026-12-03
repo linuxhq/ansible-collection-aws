@@ -9,7 +9,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    budget_configs,
     sdk_error,
+    waiter_configs,
 )
 
 
@@ -285,10 +287,7 @@ def test_final_wait_receives_the_remaining_wait_budget(state, previous, steady):
     ):
         getattr(plugin, f"ensure_{state}")(client, module)
 
-    assert [wait_call.kwargs["WaiterConfig"] for wait_call in custom_waiter.return_value.wait.call_args_list] == [
-        wait_utils.custom_waiter_config(1800, default_pause=30),
-        wait_utils.custom_waiter_config(1200, default_pause=30),
-    ]
+    assert waiter_configs(custom_waiter.return_value) == budget_configs(1800, 1200, pause=30)
     # Neither wait reads the status again.
     client.get_region_opt_status.assert_called_once()
     assert raised.value.values["region_opt_status"] == steady

@@ -122,6 +122,18 @@ def test_website_url_alone_submits_a_request():
     ]
 
 
+def test_blank_website_url_is_sent_for_aws_to_validate():
+    # A blank website is not dropped as unchanged; botocore rejects WebsiteURL shorter than one character.
+    client = Mock()
+    account = {"details": DETAILS, "production_access_enabled": True}
+    module = FakeModule(params(website_url=""), client=client)
+    result, require_client_methods, _get = run(module, account, account)
+
+    assert result.values["changed"]
+    assert client.put_account_details.call_args.kwargs["WebsiteURL"] == ""
+    assert "WebsiteURL" in require_client_methods.call_args.args[3]["put_account_details"]
+
+
 @pytest.mark.parametrize(
     ("use_case_description", "sent"),
     [("  New use case  ", "New use case"), ("   ", None)],

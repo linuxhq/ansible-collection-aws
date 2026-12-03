@@ -102,6 +102,15 @@ web_acls:
               description: The attribute name.
               returned: when available
               type: str
+    analytics_config:
+      description: The security analytics configuration for the web ACL.
+      returned: when available
+      type: dict
+      contains:
+        mode:
+          description: The security analytics mode, such as C(CROSS_REGION) or C(DISABLED).
+          returned: when available
+          type: str
     arn:
       description: ARN of the web ACL.
       returned: always
@@ -284,6 +293,40 @@ web_acls:
       returned: when available
       type: dict
       contains:
+        connected_account_configs:
+          description: The connected accounts that settle payments through a supported third-party payment provider.
+          returned: when available
+          type: list
+          elements: dict
+          contains:
+            connected_account_arn:
+              description: The ARN of the connected account that payments settle to.
+              returned: when available
+              type: str
+            payment_networks:
+              description: The blockchain payment networks configured for the connected account.
+              returned: when available
+              type: list
+              elements: dict
+              contains:
+                chain:
+                  description: The blockchain network for receiving payments.
+                  returned: when available
+                  type: str
+                prices:
+                  description: The price configuration for this payment network.
+                  returned: when available
+                  type: list
+                  elements: dict
+                  contains:
+                    amount:
+                      description: The price per request as a decimal string in the specified currency.
+                      returned: when available
+                      type: str
+                    currency:
+                      description: The cryptocurrency for payment.
+                      returned: when available
+                      type: str
         crypto_config:
           description: The cryptocurrency payment configuration, including the blockchain networks and wallet addresses that receive payments.
           returned: when available
