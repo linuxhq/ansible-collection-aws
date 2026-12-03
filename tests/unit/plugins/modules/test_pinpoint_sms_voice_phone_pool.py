@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from unittest.mock import Mock, call, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 
@@ -609,73 +609,18 @@ def test_no_wait_update_waits_for_transition_and_rechecks_state():
     assert not raised.value.values["changed"]
 
 
-def test_deleting_pool_stops_activation_wait():
-    module = FakeModule({"state": "present", "wait_delay": 1, "wait_timeout": 10})
+def test_pool_wait_passes_the_pool_arguments():
+    client = Mock()
+    module = FakeModule({})
+    pool = {"PoolId": "pool-1", "Status": "ACTIVE"}
     with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(
-            plugin,
-            "describe_pools",
-            return_value=[{"PoolId": "pool-1", "Status": "DELETING"}],
-        ),
-        pytest.raises(ModuleFail) as raised,
+        patch.object(plugin, "describe_pool", return_value=pool) as describe_pool,
+        patch.object(plugin, "wait_for_active", side_effect=lambda module, lookup, *args, **kwargs: lookup()) as wait,
     ):
-        plugin.wait_for_pool_active(Mock(), module, "pool-1")
+        assert plugin.wait_for_pool_active(client, module, "pool-1", changed=True) == pool
 
-    assert raised.value.values["status"] == "DELETING"
-
-
-@pytest.mark.parametrize("changed", [False, True])
-def test_present_activation_wait_fails_when_a_seen_pool_disappears(changed):
-    module = FakeModule({"state": "present", "wait_delay": 1, "wait_timeout": 10})
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(pinpoint_sms_voice.time, "sleep") as sleep,
-        patch.object(plugin, "describe_pools", side_effect=[[{"PoolId": "pool-1", "Status": "CREATING"}], []]),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.wait_for_pool_active(Mock(), module, "pool-1", changed=changed)
-
-    assert raised.value.values["changed"] is changed
-    assert raised.value.values["msg"] == (
-        "AWS End User Messaging SMS phone pool pool-1 was deleted while waiting for it to become active"
-    )
-    sleep.assert_called_once()
-
-
-def test_present_activation_wait_polls_until_a_new_pool_is_visible():
-    module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(pinpoint_sms_voice.time, "sleep"),
-        patch.object(plugin, "describe_pools", side_effect=[[], [{"PoolId": "pool-1", "Status": "ACTIVE"}]]),
-    ):
-        result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
-
-    assert result["Status"] == "ACTIVE"
-
-
-def test_absent_activation_wait_accepts_external_deletion():
-    module = FakeModule({"state": "absent", "wait_delay": 1, "wait_timeout": 10})
-    deleting = {"PoolId": "pool-1", "Status": "DELETING"}
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(plugin, "describe_pools", return_value=[deleting]),
-    ):
-        result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
-
-    assert result == deleting
-
-
-def test_absent_activation_wait_accepts_disappearing_pool():
-    module = FakeModule({"state": "absent", "wait_delay": 1, "wait_timeout": 10})
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(plugin, "describe_pools", return_value=[]),
-    ):
-        result = plugin.wait_for_pool_active(Mock(), module, "pool-1")
-
-    assert result == {}
+    wait.assert_called_once_with(module, ANY, "pool-1", "phone pool", "pool", "DELETING", "deleted", changed=True)
+    describe_pool.assert_called_once_with(client, module, "pool-1", changed=True)
 
 
 def test_wait_checks_tag_changes_against_the_settled_pool():
@@ -1076,19 +1021,6 @@ def test_wait_timeout_after_create_reports_changed():
 
     assert raised.value.values["changed"] is True
     assert raised.value.values["msg"].startswith("Timed out waiting for AWS End User Messaging SMS phone pool pool-1")
-
-
-def test_wait_timeout_before_any_change_reports_unchanged():
-    module = FakeModule(present_params(tags=None, wait=True))
-    with (
-        patch.object(plugin, "describe_pools", return_value=[active_pool(Status="CREATING")]),
-        patch.object(pinpoint_sms_voice.time, "sleep"),
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 0, 0, 2]),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.wait_for_pool_active(Mock(), module, "pool-1")
-
-    assert raised.value.values["changed"] is False
 
 
 def test_delete_failure_after_disabling_deletion_protection_reports_changed():

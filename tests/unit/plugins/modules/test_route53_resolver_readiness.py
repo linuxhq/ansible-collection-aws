@@ -110,6 +110,8 @@ def run_in_progress_case(kind, check_mode, **overrides):
                     plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda client, module, resource: resource
                 )
             )
+
+        if kind in ("endpoint", "rule"):
             stack.enter_context(
                 patch.object(
                     plugin,

@@ -51,6 +51,7 @@ def test_equivalent_ipv6_target_is_idempotent(check_mode):
     client = Mock()
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -443,6 +444,7 @@ def test_deleting_rule_waits_before_recreation_with_final_wait_disabled():
         (
             "domain_name",
             {
+                "Arn": "arn:rule",
                 "DomainName": "old.example.com",
                 "Id": "rslvr-rr-1",
                 "ResolverEndpointId": "rslvr-out-1",
@@ -588,6 +590,7 @@ def test_update_mismatch_preserves_rule(wait):
     client = Mock(update_resolver_rule=Mock(return_value={"ResolverRule": current}))
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(plugin, "wait_for_resolver_rule_status", return_value=current),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -668,6 +671,7 @@ def test_omitted_target_fields_match_the_values_aws_stored():
     module = FakeModule(rule_params())
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(Mock(), module)
@@ -718,32 +722,48 @@ def test_lookup_skips_shared_and_aws_owned_rules():
     owned = existing_rule()
     shared = existing_rule(Id="rslvr-rr-shared", ShareStatus="SHARED_WITH_ME", OwnerId="210987654321")
     aws_owned = existing_rule(Id="rslvr-autodefined-rr-1", OwnerId="Route 53 Resolver")
-    with (
-        patch.object(plugin, "query_list", return_value=[shared, owned, aws_owned]),
-        patch.object(
-            plugin,
-            "resolver_resource_with_tags",
-            side_effect=lambda client, module, rule, resource_type, changed=False: rule,
-        ) as with_tags,
-    ):
+    with patch.object(plugin, "query_list", return_value=[shared, owned, aws_owned]):
         assert plugin.get_resolver_rule_by_name(Mock(), FakeModule(rule_params()))["Id"] == "rslvr-rr-1"
 
-    with_tags.assert_called_once()
+
+def test_present_lookup_returns_the_listed_rule_without_further_calls():
+    client = Mock()
+    listed = existing_rule()
+    with patch.object(plugin, "query_list", return_value=[listed]):
+        assert plugin.get_resolver_rule_by_name(client, FakeModule(rule_params())) == listed
+
+    assert client.mock_calls == []
 
 
-def test_present_lookup_uses_the_listed_rule_without_get_resolver_rule():
+def test_check_mode_present_does_not_list_tags_of_a_deleting_rule():
+    # The lookup no longer lists tags, so a rule that is being deleted is never read again.
     client = Mock()
     with (
-        patch.object(plugin, "query_list", return_value=[existing_rule()]),
-        patch.object(
-            plugin,
-            "resolver_resource_with_tags",
-            side_effect=lambda client, module, rule, resource_type, changed=False: rule,
-        ),
+        patch.object(plugin, "query_list", return_value=[existing_rule(Status="DELETING")]),
+        patch.object(plugin, "resolver_resource_with_tags") as with_tags,
+        pytest.raises(ModuleExit) as result,
     ):
-        plugin.get_resolver_rule_by_name(client, FakeModule(rule_params()))
+        plugin.ensure_present(client, FakeModule(rule_params(), check_mode=True))
 
-    client.get_resolver_rule.assert_not_called()
+    with_tags.assert_not_called()
+    assert result.value.values["changed"] is True
+    assert client.mock_calls == []
+
+
+def test_present_waits_for_a_deleting_rule_without_listing_its_tags():
+    client = Mock()
+    with (
+        patch.object(plugin, "query_list", side_effect=[[existing_rule(Status="DELETING")], []]),
+        patch.object(plugin, "wait_for_resolver_rule_status") as wait,
+        patch.object(plugin, "resolver_resource_with_tags") as with_tags,
+        patch.object(plugin, "create_resolver_rule", return_value=existing_rule()) as create,
+        pytest.raises(ModuleExit),
+    ):
+        plugin.ensure_present(client, FakeModule(rule_params(wait=False)))
+
+    wait.assert_called_once_with(client, ANY, "rslvr-rr-1", "deleted", deadline=ANY)
+    create.assert_called_once()
+    with_tags.assert_not_called()
 
 
 def test_failed_rule_is_repaired_by_sending_the_desired_configuration():
@@ -751,6 +771,7 @@ def test_failed_rule_is_repaired_by_sending_the_desired_configuration():
     client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(Status="UPDATING")}
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(Status="FAILED")),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, FakeModule(rule_params()))
@@ -775,6 +796,7 @@ def test_check_mode_predicts_the_complete_rule_a_waited_repair_returns():
         client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(Status="UPDATING")}
         with (
             patch.object(plugin, "get_resolver_rule_by_name", return_value=failed),
+            patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
             # The waiter returns the rule only once it is COMPLETE and fails on FAILED.
             patch.object(plugin, "wait_for_resolver_rule_status", return_value=existing_rule()),
             pytest.raises(ModuleExit) as result,
@@ -837,12 +859,13 @@ def test_update_reuses_tags_read_at_the_start(tags):
     start = existing_rule(Tags=[{"Key": "Name", "Value": "main"}])
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=start),
-        patch.object(plugin, "resolver_resource_with_tags") as with_tags,
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]) as with_tags,
         pytest.raises(ModuleExit) as result,
     ):
-        plugin.ensure_present(client, FakeModule(rule_params(resolver_endpoint_id="rslvr-out-2", tags=tags)))
+        module = FakeModule(rule_params(resolver_endpoint_id="rslvr-out-2", tags=tags))
+        plugin.ensure_present(client, module)
 
-    with_tags.assert_not_called()
+    with_tags.assert_called_once_with(client, module, start, "rule")
     assert result.value.values["resolver_rule"]["tags"] == {"Name": "main"}
     client.tag_resource.assert_not_called()
 
@@ -851,6 +874,7 @@ def test_check_mode_tag_change_keeps_the_stored_target_values():
     module = FakeModule(rule_params(tags={"Env": "test"}), check_mode=True)
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(Mock(), module)
@@ -866,6 +890,7 @@ def test_rule_that_fails_after_an_update_reports_changed():
     failed = existing_rule(Status="FAILED", StatusMessage="Target is unreachable")
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(TargetIps=[{"Ip": "192.0.2.9"}])),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(plugin, "custom_waiter"),
         patch.object(plugin, "run_waiter"),
         patch.object(plugin, "get_resolver_rule", return_value=failed),
@@ -908,6 +933,7 @@ def test_tag_failure_reports_whether_the_rule_was_updated(endpoint, changed):
     client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(ResolverEndpointId=endpoint)}
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, FakeModule(rule_params(resolver_endpoint_id=endpoint, tags={"Env": "test"})))
@@ -953,6 +979,7 @@ def test_update_keeps_the_current_values_of_omitted_target_fields(check_mode):
     module = FakeModule(rule_params(resolver_endpoint_id="rslvr-out-2"), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1018,6 +1045,7 @@ def test_resulting_tag_limit_fails_before_updating_the_rule(check_mode):
     )
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(Tags=existing_tags)),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -1037,6 +1065,7 @@ def test_update_returns_the_stored_domain_name(check_mode):
     )
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1091,6 +1120,7 @@ def test_update_returns_the_target_defaults_of_a_new_target(check_mode):
     )
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1131,6 +1161,7 @@ def test_updating_rule_with_a_target_change_returns_the_complete_update_response
         patch.object(
             plugin, "get_resolver_rule_by_name", side_effect=[existing_rule(Status="UPDATING"), existing_rule()]
         ),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         patch.object(plugin, "wait_for_resolver_rule_status") as wait,
         pytest.raises(ModuleExit) as result,
     ):
@@ -1157,6 +1188,7 @@ def test_doh_target_without_a_port_returns_the_port_aws_stores(check_mode, curre
     module = FakeModule(rule_params(target_ips=[doh_target("192.0.2.2")]), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1183,6 +1215,7 @@ def test_empty_server_name_indication_matches_a_target_without_one(check_mode):
     module = FakeModule(rule_params(target_ips=[empty_sni_target()]), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1201,6 +1234,7 @@ def test_empty_server_name_indication_clears_a_stored_one(check_mode):
     module = FakeModule(rule_params(target_ips=[empty_sni_target(port=443, protocol="DoH")]), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(TargetIps=[stored])),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
@@ -1362,6 +1396,7 @@ def test_reserved_tag_key_fails_before_updating_the_rule(key, check_mode):
         patch.object(
             plugin, "get_resolver_rule_by_name", return_value=existing_rule(Tags=[{"Key": "old", "Value": "x"}])
         ),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)

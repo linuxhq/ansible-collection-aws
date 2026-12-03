@@ -565,6 +565,21 @@ def test_omitted_tunnel_lists_change_for_non_default_values(params, default_tunn
     ]
 
 
+@pytest.mark.parametrize(
+    ("option", "groups"), [("phase1_dh_group_numbers", [35]), ("phase2_dh_group_numbers", [35, 36, 37])]
+)
+def test_newer_dh_groups_are_accepted_and_sent(module_spec, params, default_tunnels, option, groups):
+    # Live: EC2 accepts and stores these groups, which the SDK lists but the module rejected.
+    spec = {key: value for key, value in module_spec.items() if key != "supports_check_mode"}
+    result = ArgumentSpecValidator(**spec).validate({"name": "branch", "tunnel_options": [{option: groups}]})
+    assert not result.error_messages
+    params["tunnel_options"] = result.validated_parameters["tunnel_options"]
+    field = plugin.TUNNEL_FIELDS[option]
+    assert plugin.tunnel_deltas(FakeModule(params), default_tunnels) == [
+        (address, {field: [{"Value": group} for group in groups]}) for address in ("203.0.113.1", "203.0.113.2")
+    ]
+
+
 def test_omitted_tunnel_list_default_does_not_hide_a_returned_empty_list(params, default_tunnels):
     default_tunnels["Options"]["TunnelOptions"][0]["IkeVersions"] = []
     params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "ike_versions": ["ikev1", "ikev2"]}]

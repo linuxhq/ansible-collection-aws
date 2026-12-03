@@ -9,7 +9,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 DETAILS = {
@@ -372,3 +374,7 @@ def test_check_mode_keeps_stored_use_case_description_and_review_status():
     assert details["use_case_description"] == '"Old use case"'
     assert details["review_details"] == {"case_id": "1", "status": "DENIED"}
     client.put_account_details.assert_not_called()
+
+
+def test_return_documents_every_get_account_field():
+    assert_documents_shape(documented_returns(plugin)["account"]["contains"], "sesv2", "GetAccountResponse")

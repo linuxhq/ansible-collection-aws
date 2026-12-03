@@ -6,7 +6,9 @@ from ansible_collections.linuxhq.aws.plugins.modules import ses_sandbox_info as 
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -28,3 +30,7 @@ def test_returns_account_details():
 
     assert not raised.value.values["changed"]
     assert raised.value.values["account"]["production_access_enabled"]
+
+
+def test_return_documents_every_get_account_field():
+    assert_documents_shape(documented_returns(plugin)["account"]["contains"], "sesv2", "GetAccountResponse")

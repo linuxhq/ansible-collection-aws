@@ -13,6 +13,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.pinpoint_sms_voice imp
     list_pool_origination_identities,
     list_tags,
     predicted_origination_identity,
+    wait_for_active,
 )
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import FakeModule, ModuleFail
 
@@ -234,3 +235,80 @@ def test_describe_each_names_the_identifier_in_failures():
         )
 
     assert raised.value.values == {"msg": "Unable to describe Pinpoint SMS Voice V2 pool pool-1"}
+
+
+# The arguments each wrapper passes: (resource ID, noun, result key, deleted status, missing verb).
+WAITS = {
+    "pool": ("pool-1", "phone pool", "pool", "DELETING", "deleted"),
+    "phone_number": ("phone-1", "phone number", "phone_number", "DELETED", "released"),
+}
+
+
+def run_wait(kind, state, found, monotonic, changed=False):
+    """Run wait_for_active with a wrapper's arguments; found lists the lookup results in order."""
+    module = FakeModule({"state": state, "wait_delay": 1, "wait_timeout": 10})
+    with (
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=monotonic),
+        patch.object(pinpoint_sms_voice.time, "sleep") as sleep,
+    ):
+        result = wait_for_active(module, Mock(side_effect=found), *WAITS[kind], changed=changed)
+
+    return result, sleep
+
+
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_present_wait_stops_at_the_deleted_status(kind):
+    resource_id, noun, result_key, deleted_status, _ = WAITS[kind]
+    with pytest.raises(ModuleFail) as raised:
+        run_wait(kind, "present", [{"Status": deleted_status}], [0, 1])
+
+    assert raised.value.values["status"] == deleted_status
+    assert raised.value.values[f"{result_key}_id"] == resource_id
+    assert raised.value.values["msg"] == (
+        f"AWS End User Messaging SMS {noun} {resource_id} was deleted before becoming active"
+    )
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_present_wait_fails_when_a_seen_resource_disappears(kind, changed):
+    resource_id, noun, _, _, missing_verb = WAITS[kind]
+    with pytest.raises(ModuleFail) as raised:
+        run_wait(kind, "present", [{"Status": "CREATING"}, None], [0, 1, 1, 1], changed=changed)
+
+    assert raised.value.values["changed"] is changed
+    assert raised.value.values["msg"] == (
+        f"AWS End User Messaging SMS {noun} {resource_id} was {missing_verb} while waiting for it to become active"
+    )
+
+
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_present_wait_polls_until_a_new_resource_is_visible(kind):
+    result, sleep = run_wait(kind, "present", [None, {"Status": "ACTIVE"}], [0, 1, 1, 1])
+
+    assert result == {"Status": "ACTIVE"}
+    sleep.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_absent_wait_accepts_external_deletion(kind):
+    deleted = {"Status": WAITS[kind][3]}
+    assert run_wait(kind, "absent", [deleted], [0, 1])[0] == deleted
+
+
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_absent_wait_accepts_a_missing_resource(kind):
+    assert run_wait(kind, "absent", [None], [0, 1])[0] == {}
+
+
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("kind", sorted(WAITS))
+def test_wait_timeout_reports_whether_anything_changed(kind, changed):
+    resource_id, noun, _, _, _ = WAITS[kind]
+    with pytest.raises(ModuleFail) as raised:
+        run_wait(kind, "present", [{"Status": "CREATING"}], [0, 0, 0, 11], changed=changed)
+
+    assert raised.value.values["changed"] is changed
+    assert raised.value.values["msg"] == (
+        f"Timed out waiting for AWS End User Messaging SMS {noun} {resource_id} to become active"
+    )
