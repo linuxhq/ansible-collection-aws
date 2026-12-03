@@ -3,13 +3,13 @@
 from unittest.mock import Mock
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible.module_utils.common.validation import check_type_dict
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import tags as tag_utils
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     apply_tag_deltas,
+    arn_tag_methods,
     ec2_tag_methods,
     reconcile_arn_tags,
     reconcile_ec2_tags,
@@ -22,6 +22,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleFail,
+    sdk_error,
 )
 
 
@@ -277,6 +278,23 @@ def test_ec2_tag_methods_lists_only_needed_methods(tags_to_set, tag_keys_to_unse
     assert ec2_tag_methods(tags_to_set, tag_keys_to_unset) == methods
 
 
+@pytest.mark.parametrize(
+    ("tags_to_set", "tag_keys_to_unset", "methods"),
+    (
+        ({}, [], {}),
+        ({"new": "value"}, [], {"tag_resource": ("ResourceArn", "Tags")}),
+        ({}, ["old"], {"untag_resource": ("ResourceArn", "TagKeys")}),
+        (
+            {"new": "value"},
+            ["old"],
+            {"tag_resource": ("ResourceArn", "Tags"), "untag_resource": ("ResourceArn", "TagKeys")},
+        ),
+    ),
+)
+def test_arn_tag_methods_lists_only_needed_methods(tags_to_set, tag_keys_to_unset, methods):
+    assert arn_tag_methods(tags_to_set, tag_keys_to_unset) == methods
+
+
 SSM_ADD_TAGS = ("add_tags_to_resource", ("ResourceId", "ResourceType", "Tags"))
 SSM_REMOVE_TAGS = ("remove_tags_from_resource", ("ResourceId", "ResourceType", "TagKeys"))
 
@@ -304,7 +322,7 @@ def test_ssm_tag_methods_lists_only_needed_methods_in_order(tags, purge_tags, me
 )
 def test_reconcile_ec2_tags_failures_name_resources(method, tags_to_set, tag_keys_to_unset, message):
     client = Mock()
-    getattr(client, method).side_effect = ClientError({"Error": {"Code": "Failed", "Message": "no"}}, method)
+    getattr(client, method).side_effect = sdk_error()
     with pytest.raises(ModuleFail) as raised:
         reconcile_ec2_tags(FakeModule({}), client, ["fl-1", "fl-2"], tags_to_set, tag_keys_to_unset, "EC2 flow logs")
 
@@ -331,7 +349,7 @@ def test_reconcile_ec2_tags_batches_resource_ids():
 )
 def test_reconcile_ec2_tags_later_batch_failure_reports_changed(method, tags_to_set, tag_keys_to_unset, message):
     client = Mock()
-    getattr(client, method).side_effect = [{}, ClientError({"Error": {"Code": "Failed", "Message": "no"}}, method)]
+    getattr(client, method).side_effect = [{}, sdk_error()]
     resource_ids = [f"fl-{index}" for index in range(101)]
     with pytest.raises(ModuleFail) as raised:
         reconcile_ec2_tags(FakeModule({}), client, resource_ids, tags_to_set, tag_keys_to_unset, "EC2 flow logs")
@@ -355,7 +373,7 @@ def reconcile_ssm_document_tags(module, client, resource_id, *args, **kwargs):
 )
 def test_reconcile_tags_report_changed_after_removing_tags(reconcile, resource, remove_method, tag_method):
     client = Mock()
-    getattr(client, tag_method).side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "Tag")
+    getattr(client, tag_method).side_effect = sdk_error()
     with pytest.raises(ModuleFail) as raised:
         reconcile(FakeModule({}), client, resource, {"new": "value"}, ["old"], "resource")
 
@@ -374,9 +392,7 @@ def test_reconcile_tags_report_changed_after_removing_tags(reconcile, resource, 
 )
 def test_reconcile_tags_report_the_supplied_changed_state(reconcile, resource, remove_method, changed):
     client = Mock()
-    getattr(client, remove_method).side_effect = ClientError(
-        {"Error": {"Code": "Throttling", "Message": "no"}}, "Untag"
-    )
+    getattr(client, remove_method).side_effect = sdk_error()
     with pytest.raises(ModuleFail) as raised:
         reconcile(FakeModule({}), client, resource, {}, ["old"], "resource", changed=changed)
 

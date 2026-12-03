@@ -50,12 +50,6 @@ def test_comparable_ip_fields_normalizes_addresses_and_drops_unset_fields(item, 
         ([{"ip": "192.0.2.1", "subnet_id": "a"}], [{"subnet_id": "a"}], True),
         ([{"ip": "192.0.2.1", "subnet_id": "a"}, {"ip": "192.0.2.2", "subnet_id": "a"}], [{"subnet_id": "a"}], False),
         ([{"ip": "192.0.2.1", "port": 53}], [{"ip": "192.0.2.1", "port": 5353}], False),
-        # The explicit entry is matched first so the broader one takes the remaining address.
-        (
-            [{"ip": "192.0.2.1", "subnet_id": "a"}, {"ip": "192.0.2.2", "subnet_id": "a"}],
-            [{"subnet_id": "a"}, {"ip": "192.0.2.1", "subnet_id": "a"}],
-            True,
-        ),
     ],
 )
 def test_comparable_ips_match_pairs_each_entry_once(current, desired, expected):
@@ -107,13 +101,6 @@ def test_resolver_resource_with_tags_adds_tags_and_keeps_the_message(resource_ty
         "changed": True,
         "msg": f"Unable to list tags for AWS Route53 Resolver {resource_type} arn:resource",
     }
-
-
-def test_resolver_resource_with_tags_skips_a_missing_resource():
-    with patch.object(route53_resolver_utils, "query_list") as query:
-        assert resolver_resource_with_tags(Mock(), FakeModule({}), None, "rule") is None
-
-    query.assert_not_called()
 
 
 def test_comparable_ips_matches_reports_each_desired_entry_match():

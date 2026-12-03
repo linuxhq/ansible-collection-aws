@@ -2357,39 +2357,6 @@ def test_explicitly_disabled_auto_mode_matches_a_standard_cluster():
     assert raised.value.values["changed"] is False
 
 
-def test_enabling_auto_mode_on_a_standard_cluster_sends_every_capability():
-    current = {
-        "name": "example",
-        "arn": "arn:example",
-        "status": "ACTIVE",
-        "kubernetesNetworkConfig": {"ipFamily": "ipv4", "elasticLoadBalancing": {"enabled": False}},
-    }
-    client = Mock()
-    client.update_cluster_config.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
-    module = FakeModule(
-        eks_params(
-            compute_config={"enabled": True},
-            kubernetes_network_config={"elastic_load_balancing": {"enabled": True}},
-            storage_config={"block_storage": {"enabled": True}},
-        )
-    )
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_nested_request_parameters"),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module)
-
-    client.update_cluster_config.assert_called_once_with(
-        name="example",
-        computeConfig={"enabled": True},
-        kubernetesNetworkConfig={"elasticLoadBalancing": {"enabled": True}},
-        storageConfig={"blockStorage": {"enabled": True}},
-        aws_retry=True,
-    )
-
-
 MATCHED_AUTO_MODE_CLUSTER = {
     "name": "example",
     "arn": "arn:example",

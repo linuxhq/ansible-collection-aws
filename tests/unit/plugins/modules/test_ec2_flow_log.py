@@ -637,14 +637,6 @@ def test_create_sdk_check_covers_every_request_parameter():
     }
 
 
-def test_create_sends_a_client_token():
-    client = Mock()
-    run_present(client, FakeModule(present_params()), [])
-
-    token = client.create_flow_logs.call_args.kwargs["ClientToken"]
-    assert isinstance(token, str) and 0 < len(token) <= 64
-
-
 @pytest.mark.parametrize("traffic_type,expected", [(None, "ALL"), ("REJECT", "REJECT")])
 def test_regional_nat_gateway_sends_traffic_type_defaulting_to_all(traffic_type, expected):
     client = Mock()
@@ -1089,6 +1081,9 @@ def test_create_batches_resource_ids_with_a_token_per_request(resource_type, pre
     assert [len(request["ResourceIds"]) for request in requests] == batch_sizes
     assert [resource_id for request in requests for resource_id in request["ResourceIds"]] == resource_ids
     assert len({request["ClientToken"] for request in requests}) == len(requests)
+    assert all(
+        isinstance(request["ClientToken"], str) and 0 < len(request["ClientToken"]) <= 64 for request in requests
+    )
     assert all(
         request["TagSpecifications"][0]["Tags"]
         == [{"Key": "Environment", "Value": "prod"}, {"Key": "Name", "Value": "main"}]

@@ -19,6 +19,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     documented_returns,
     model_client,
     model_mock_client,
+    sdk_error,
 )
 
 
@@ -1176,16 +1177,12 @@ def test_tag_matched_number_lists_tags_once(status):
     assert raised.value.values["phone_number"]["tags"] == {"Name": "x"}
 
 
-def client_error(operation):
-    return plugin.ClientError({"Error": {"Code": "InternalServerException", "Message": "failed"}}, operation)
-
-
 @pytest.mark.parametrize(("deletion_protection_enabled", "changed"), [(False, True), (None, False)])
 def test_tag_failure_reports_whether_the_number_was_updated(deletion_protection_enabled, changed):
     number = existing_number(PhoneNumberArn="arn:phone")
     client = Mock()
     client.update_phone_number.return_value = existing_number(DeletionProtectionEnabled=False)
-    client.tag_resource.side_effect = client_error("TagResource")
+    client.tag_resource.side_effect = sdk_error()
     module = FakeModule(
         phone_number_params(
             deletion_protection_enabled=deletion_protection_enabled,
@@ -1251,7 +1248,7 @@ def test_wait_timeout_after_request_reports_changed():
 @pytest.mark.parametrize(("pool_id", "changed"), [("pool-1", True), (None, False)])
 def test_release_failure_reports_whether_the_number_was_disassociated(pool_id, changed):
     client = Mock()
-    client.release_phone_number.side_effect = client_error("ReleasePhoneNumber")
+    client.release_phone_number.side_effect = sdk_error()
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
     with (
         patch.object(

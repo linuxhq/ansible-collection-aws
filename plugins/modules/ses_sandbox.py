@@ -57,6 +57,7 @@ options:
     description:
       - Description of the intended SES use case.
       - AWS treats this as optional and deprecated.
+      - Leading and trailing whitespace is removed, and a blank value is not sent.
       - This is sent with a request but does not trigger one, because AWS
         does not return it as submitted.
     type: str

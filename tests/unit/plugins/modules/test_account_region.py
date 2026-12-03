@@ -89,13 +89,13 @@ def test_check_mode_predicts_region_status(state, previous, wait, predicted, cha
     client = Mock()
     with (
         patch.object(plugin, "get_region_opt_status", return_value=previous) as get_status,
-        patch.object(plugin, "wait_for_status") as wait_for_status,
+        patch.object(plugin, "wait_for_region") as wait_for_region,
         pytest.raises(ModuleExit) as raised,
     ):
         getattr(plugin, f"ensure_{state}")(client, module)
 
     get_status.assert_called_once_with(client, module)
-    wait_for_status.assert_not_called()
+    wait_for_region.assert_not_called()
     client.enable_region.assert_not_called()
     client.disable_region.assert_not_called()
     assert raised.value.values["previous_region_opt_status"] == previous
@@ -104,18 +104,20 @@ def test_check_mode_predicts_region_status(state, previous, wait, predicted, cha
 
 
 @pytest.mark.parametrize(
-    ("state", "statuses", "waiter_name"),
+    ("state", "previous", "waiter_name", "steady"),
     [
-        ("present", ["ENABLING", "ENABLED"], "region_enabled"),
-        ("absent", ["DISABLING", "DISABLED"], "region_disabled"),
+        ("present", "ENABLING", "region_enabled", "ENABLED"),
+        ("absent", "DISABLING", "region_disabled", "DISABLED"),
     ],
 )
-def test_pending_transition_in_the_requested_direction_waits_for_the_steady_status(state, statuses, waiter_name):
+def test_pending_transition_in_the_requested_direction_waits_for_the_steady_status(
+    state, previous, waiter_name, steady
+):
     module = FakeModule(
         {"account_id": None, "name": "af-south-1", "state": state, "wait": True, "wait_delay": 30, "wait_timeout": 1800}
     )
     client = Mock()
-    client.get_region_opt_status.side_effect = [{"RegionOptStatus": status} for status in statuses]
+    client.get_region_opt_status.return_value = {"RegionOptStatus": previous}
     with (
         patch.object(plugin, "custom_waiter") as custom_waiter,
         pytest.raises(ModuleExit) as raised,
@@ -124,10 +126,12 @@ def test_pending_transition_in_the_requested_direction_waits_for_the_steady_stat
 
     custom_waiter.assert_called_once_with(client, plugin.ACCOUNT_REGION_WAITER_MODEL_DATA, waiter_name)
     custom_waiter.return_value.wait.assert_called_once()
+    # The waiter succeeds only on the steady status, so the status is not read again.
+    client.get_region_opt_status.assert_called_once()
     client.enable_region.assert_not_called()
     client.disable_region.assert_not_called()
     assert raised.value.values["changed"] is False
-    assert raised.value.values["region_opt_status"] == statuses[-1]
+    assert raised.value.values["region_opt_status"] == steady
 
 
 def test_default_region_cannot_be_disabled():
@@ -208,9 +212,8 @@ def test_account_id_is_sent_with_every_region_call():
 def test_account_id_is_sent_to_the_waiter():
     module = FakeModule({"account_id": "123456789012", "name": "af-south-1"})
     client = Mock()
-    client.get_region_opt_status.return_value = {"RegionOptStatus": "ENABLED"}
     with patch.object(plugin, "custom_waiter"), patch.object(plugin, "run_waiter") as run_waiter:
-        plugin.wait_for_status(client, module, "region_enabled", plugin.PRESENT_STEADY_STATUSES)
+        plugin.wait_for_region(client, module, "region_enabled", plugin.PRESENT_STEADY_STATUSES)
 
     assert run_waiter.call_args.kwargs == {
         "AccountId": "123456789012",
@@ -263,16 +266,16 @@ def test_status_failure_after_mutation_reports_changed(state, previous, mutation
 
 
 @pytest.mark.parametrize(
-    ("state", "statuses"),
+    ("state", "previous", "steady"),
     [
-        ("present", ["DISABLING", "ENABLED"]),
-        ("absent", ["ENABLING", "DISABLED"]),
+        ("present", "DISABLING", "ENABLED"),
+        ("absent", "ENABLING", "DISABLED"),
     ],
 )
-def test_final_wait_receives_the_remaining_wait_budget(state, statuses):
+def test_final_wait_receives_the_remaining_wait_budget(state, previous, steady):
     module = FakeModule({"name": "af-south-1", "state": state, "wait": True, "wait_delay": 30, "wait_timeout": 1800})
     client = Mock()
-    client.get_region_opt_status.side_effect = [{"RegionOptStatus": status} for status in statuses]
+    client.get_region_opt_status.return_value = {"RegionOptStatus": previous}
     with (
         patch.object(wait_utils.time, "monotonic", side_effect=[100, 700]),
         patch.object(plugin, "require_client_methods"),
@@ -285,9 +288,9 @@ def test_final_wait_receives_the_remaining_wait_budget(state, statuses):
         wait_utils.custom_waiter_config(1800, default_pause=30),
         wait_utils.custom_waiter_config(1200, default_pause=30),
     ]
-    # The wait for the opposite transition does not read the status again.
-    assert client.get_region_opt_status.call_count == 2
-    assert raised.value.values["region_opt_status"] == statuses[-1]
+    # Neither wait reads the status again.
+    client.get_region_opt_status.assert_called_once()
+    assert raised.value.values["region_opt_status"] == steady
 
 
 @pytest.mark.parametrize(

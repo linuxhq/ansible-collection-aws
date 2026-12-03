@@ -3,13 +3,13 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import sdk
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleFail,
     model_client,
+    sdk_error,
 )
 
 
@@ -27,7 +27,7 @@ def test_query_list_returns_requested_envelope():
 def test_query_list_failures_report_the_supplied_changed_state(changed):
     client = Mock()
     client.can_paginate.return_value = True
-    error = ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "ListItems")
+    error = sdk_error()
     with (
         patch.object(sdk, "paginated_query_with_retries", side_effect=error) as query,
         pytest.raises(ModuleFail) as raised,

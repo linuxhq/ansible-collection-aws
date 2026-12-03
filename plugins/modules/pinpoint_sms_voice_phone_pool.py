@@ -467,8 +467,8 @@ def find_pool_by_name(client, module):
     return single_named_pool(module, matches)
 
 
-def find_pool(client, module, listed=None):
-    """Return the matching pool; when listed is a set, add the ID of every pool described while matching."""
+def find_pool(client, module, listed):
+    """Return the matching pool and add the ID of every pool described while matching to the listed set."""
     if module.params["pool_id"] is not None:
         return get_pool_by_id(client, module, module.params["pool_id"])
 
@@ -482,8 +482,7 @@ def find_pool(client, module, listed=None):
     # Pools are not filtered by message type, so a phone number held by a pool of the other message type is
     # reported as a conflict instead of predicting a CreatePool request that AWS rejects.
     for pool in describe_pools(client, module, Owner="SELF"):
-        if listed is not None:
-            listed.add(pool["PoolId"])
+        listed.add(pool["PoolId"])
 
         if pool["Status"] == "DELETING":
             continue

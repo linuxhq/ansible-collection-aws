@@ -207,6 +207,18 @@ def ec2_tag_methods(tags_to_set, tag_keys_to_unset):
     return methods
 
 
+def arn_tag_methods(tags_to_set, tag_keys_to_unset):
+    """Return the ARN tag methods reconcile_arn_tags calls, in the form require_client_methods accepts."""
+    methods = {}
+    if tag_keys_to_unset:
+        methods["untag_resource"] = ("ResourceArn", "TagKeys")
+
+    if tags_to_set:
+        methods["tag_resource"] = ("ResourceArn", "Tags")
+
+    return methods
+
+
 def reconcile_ec2_tags(
     module,
     client,

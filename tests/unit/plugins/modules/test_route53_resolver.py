@@ -1564,46 +1564,6 @@ def endpoint_with_failed_address():
     )
 
 
-def test_failed_address_dropped_from_the_request_is_removed():
-    client = ip_change_client()
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint_with_failed_address()),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status") as wait,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, FakeModule(endpoint_params()))
-
-    assert raised.value.values["changed"] is True
-    client.disassociate_resolver_endpoint_ip_address.assert_called_once_with(
-        IpAddress={"Ip": "192.0.2.3", "IpId": "rni-3", "SubnetId": "subnet-3"},
-        ResolverEndpointId="rslvr-1",
-        aws_retry=True,
-    )
-    client.associate_resolver_endpoint_ip_address.assert_not_called()
-    client.update_resolver_endpoint.assert_not_called()
-    wait.assert_not_called()
-
-
-def test_check_mode_predicts_removing_a_failed_address_dropped_from_the_request():
-    client = Mock()
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint_with_failed_address()),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, FakeModule(endpoint_params(), check_mode=True))
-
-    assert raised.value.values["changed"] is True
-    assert [ip_address["ip"] for ip_address in raised.value.values["resolver_endpoint"]["ip_addresses"]] == [
-        "192.0.2.1",
-        "192.0.2.2",
-    ]
-    assert client.mock_calls == []
-
-
 @pytest.mark.parametrize(
     ("wait", "expected"),
     [
@@ -1628,7 +1588,7 @@ def test_removing_a_failed_address_predicts_the_addresses_a_real_run_returns(wai
             patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint_with_failed_address()),
             patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
             patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-            patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=existing_endpoint()),
+            patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=existing_endpoint()) as wait_status,
             pytest.raises(ModuleExit) as raised,
         ):
             plugin.ensure_present(client, FakeModule(dict(params, wait=wait), check_mode=check_mode))
@@ -1642,6 +1602,9 @@ def test_removing_a_failed_address_predicts_the_addresses_a_real_run_returns(wai
                 ResolverEndpointId="rslvr-1",
                 aws_retry=True,
             )
+            client.associate_resolver_endpoint_ip_address.assert_not_called()
+            client.update_resolver_endpoint.assert_not_called()
+            assert wait_status.called is wait
 
     for values in results.values():
         assert values["changed"] is True
