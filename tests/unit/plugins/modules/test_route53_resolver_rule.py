@@ -21,6 +21,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     documented_returns,
     failing_query,
     failing_waiter,
+    sdk_error,
 )
 
 
@@ -901,13 +902,9 @@ def test_delete_wait_failure_reports_changed():
     assert raised.value.values["changed"] is True
 
 
-def client_error(operation):
-    return plugin.ClientError({"Error": {"Code": "InternalError", "Message": "failed"}}, operation)
-
-
 @pytest.mark.parametrize(("endpoint", "changed"), [("rslvr-out-2", True), ("rslvr-out-1", False)])
 def test_tag_failure_reports_whether_the_rule_was_updated(endpoint, changed):
-    client = Mock(tag_resource=Mock(side_effect=client_error("TagResource")))
+    client = Mock(tag_resource=Mock(side_effect=sdk_error()))
     client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(ResolverEndpointId=endpoint)}
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),

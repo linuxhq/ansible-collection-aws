@@ -44,11 +44,14 @@ options:
       cidr:
         description:
           - The CIDR block for the prefix list entry.
+          - This must be a canonical network address without host bits set and
+            match O(address_family).
         required: true
         type: str
       description:
         description:
           - The description for the prefix list entry.
+          - This must contain at most 255 characters.
         type: str
     type: list
   max_entries:

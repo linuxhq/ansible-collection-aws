@@ -66,6 +66,8 @@ options:
       destination_cidr_block:
         description:
           - The destination CIDR block for the route.
+          - This must be a canonical network address without host bits set,
+            and unique across O(routes).
         required: true
         type: str
       state:

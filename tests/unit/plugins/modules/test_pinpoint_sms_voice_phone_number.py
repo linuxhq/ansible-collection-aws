@@ -602,7 +602,6 @@ def test_absent_removes_pool_and_deletion_protection_before_release():
             "wait_for_phone_number_active",
             return_value=existing_number(),
         ) as wait_for_phone_number_active,
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -643,7 +642,6 @@ def test_absent_disassociates_with_the_phone_number_country():
         patch.object(
             plugin, "wait_for_phone_number_active", return_value=existing_number(DeletionProtectionEnabled=False)
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -680,7 +678,6 @@ def test_absent_tolerates_disappearing_prerequisites():
             "get_phone_number",
             return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1"),
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -703,7 +700,6 @@ def test_absent_deletion_protection_race_after_disassociation_reports_changed():
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
         ),
         patch.object(plugin, "wait_for_phone_number_active", return_value=existing_number()),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -736,7 +732,6 @@ def test_absent_release_race_reports_whether_the_number_was_changed(deletion_pro
             "wait_for_phone_number_active",
             return_value=existing_number(DeletionProtectionEnabled=deletion_protection_enabled),
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -956,7 +951,6 @@ def test_absent_waits_for_disassociation_before_release():
             ),
         ),
         patch.object(plugin, "wait_for_phone_number_active", events.wait),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -980,7 +974,6 @@ def test_absent_stops_when_number_disappears_after_disassociation():
             ),
         ),
         patch.object(plugin, "wait_for_phone_number_active", return_value={}),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1227,7 +1220,6 @@ def test_release_failure_reports_whether_the_number_was_disassociated(pool_id, c
         patch.object(
             plugin, "wait_for_phone_number_active", return_value=existing_number(DeletionProtectionEnabled=False)
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1249,7 +1241,6 @@ def test_unsupported_release_fails_before_disassociating():
         patch.object(
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods", side_effect=require),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1454,10 +1445,10 @@ def pool_query(pool_listing_result, pools_result):
     return query
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_fails_without_mutation_for_last_phone_number_in_pool(check_mode):
+def test_absent_check_mode_fails_for_last_phone_number_in_pool():
+    # A real run gets the same failure from the LAST_PHONE_NUMBER conflict AWS answers the disassociation with.
     client = Mock()
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=check_mode)
+    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=True)
     with (
         patch.object(
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
@@ -1481,22 +1472,18 @@ def test_absent_fails_without_mutation_for_last_phone_number_in_pool(check_mode)
     client.delete_pool.assert_not_called()
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize(
     "listing",
     [pool_with_other_phone_number(), PHONE_NUMBER_BESIDE_SENDER_ID_POOL],
     ids=["other-phone-number", "sender-id"],
 )
-def test_absent_releases_a_number_that_is_not_the_last_in_its_pool(listing, check_mode):
+def test_absent_check_mode_releases_a_number_that_is_not_the_last_in_its_pool(listing):
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.update_phone_number.return_value = existing_number(DeletionProtectionEnabled=False)
-    client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=check_mode)
+    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=True)
     with (
         patch.object(
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
         ),
-        patch.object(plugin, "wait_for_phone_number_active", return_value=existing_number()),
         patch.object(
             pinpoint_sms_voice,
             "paginated_query_with_retries",
@@ -1508,18 +1495,13 @@ def test_absent_releases_a_number_that_is_not_the_last_in_its_pool(listing, chec
         plugin.ensure_absent(client, module)
 
     assert raised.value.values["changed"] is True
-    assert client.disassociate_origination_identity.called is not check_mode
-    assert client.release_phone_number.called is not check_mode
+    client.disassociate_origination_identity.assert_not_called()
+    client.release_phone_number.assert_not_called()
     # The pool is not described, because the number is not its last origination identity.
     assert [entry.args[1] for entry in query.call_args_list] == ["list_pool_origination_identities"]
 
 
-@pytest.mark.parametrize(
-    "pools_result",
-    [{"Pools": [{"PoolId": "pool-1", "Status": "DELETING"}]}, {"Pools": []}],
-    ids=["deleting", "gone"],
-)
-def test_absent_releases_last_phone_number_of_a_pool_being_deleted(pools_result):
+def test_absent_real_run_leaves_the_last_phone_number_check_to_aws():
     client = Mock()
     client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
@@ -1534,17 +1516,15 @@ def test_absent_releases_last_phone_number_of_a_pool_being_deleted(pools_result)
         patch.object(
             plugin, "wait_for_phone_number_active", return_value=existing_number(DeletionProtectionEnabled=False)
         ),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            side_effect=pool_query(LAST_PHONE_NUMBER_POOL, pools_result),
-        ),
+        patch.object(pinpoint_sms_voice, "paginated_query_with_retries") as query,
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
 
     assert raised.value.values["changed"] is True
+    query.assert_not_called()
+    client.disassociate_origination_identity.assert_called_once()
     client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
 
 
@@ -1594,7 +1574,6 @@ def test_absent_maps_last_phone_number_conflict_to_clear_failure():
         patch.object(
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -1616,7 +1595,6 @@ def test_absent_reports_other_disassociate_conflicts_from_aws():
         patch.object(
             plugin, "get_phone_number", return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1")
         ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
@@ -2115,7 +2093,6 @@ def test_absent_without_phone_number_id_releases_the_number_with_the_name_tag():
         patch.object(
             plugin, "wait_for_phone_number_active", return_value=existing_number(PhoneNumberId="phone-2")
         ) as wait,
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value=pool_with_other_phone_number()),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):

@@ -22,7 +22,7 @@ def params(**overrides):
 
 
 def described(document_format="JSON"):
-    return {"Document": {"DocumentFormat": document_format, "Name": "example"}}
+    return {"Document": {"DocumentFormat": document_format, "Name": "example", "Tags": []}}
 
 
 def run(module, documents=None):

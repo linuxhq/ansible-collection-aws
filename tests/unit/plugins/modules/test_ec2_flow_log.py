@@ -12,6 +12,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     assert_module_contract,
     assert_module_rejects,
+    sdk_error,
 )
 
 ROLE_ARN = "arn:aws:iam::123456789012:role/flow-logs"
@@ -945,7 +946,7 @@ def test_partial_create_failure_reports_changed_when_other_flow_logs_were_create
 def test_tag_failure_reports_whether_flow_logs_were_created(missing_resource_ids, changed):
     client = Mock()
     client.create_flow_logs.return_value = {"FlowLogIds": ["fl-new"]}
-    client.create_tags.side_effect = ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "CreateTags")
+    client.create_tags.side_effect = sdk_error()
     existing = dict(OLD_FLOW_LOG, LogDestination="arn:aws:s3:::new-bucket")
     module = FakeModule(present_params(resource_ids=["vpc-1"] + missing_resource_ids, tags={"Environment": "prod"}))
     with (
@@ -1096,7 +1097,7 @@ def test_failed_later_create_batch_reports_changed():
     client = Mock()
     client.create_flow_logs.side_effect = [
         {"FlowLogIds": [f"fl-{index}" for index in range(300)], "Unsuccessful": []},
-        ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "CreateFlowLogs"),
+        sdk_error(),
     ]
     module = FakeModule(present_params(resource_ids=[f"vpc-{index}" for index in range(301)]))
     with (
@@ -1127,7 +1128,7 @@ def test_delete_batches_flow_log_ids():
 @pytest.mark.parametrize(
     ("second_response", "unsuccessful"),
     [
-        (ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "DeleteFlowLogs"), None),
+        (sdk_error(), None),
         ({"Unsuccessful": [{"Error": {"Code": "Failed"}, "ResourceId": "fl-100"}]}, 1),
     ],
 )
@@ -1224,7 +1225,7 @@ def test_failed_retry_after_not_found_reports_earlier_deletes_as_changed():
     client.delete_flow_logs.side_effect = [
         {},
         not_found_error(),
-        ClientError({"Error": {"Code": "Throttling", "Message": "no"}}, "DeleteFlowLogs"),
+        sdk_error(),
     ]
     with (
         patch.object(plugin, "require_client_methods"),
