@@ -1316,7 +1316,7 @@ def wait_for_cluster_error(module, waiter_name):
     return f"Unable to wait for AWS EKS cluster {module.params['name']} to become {waiter_name.replace('cluster_', '')}"
 
 
-def wait_for_cluster(client, module, waiter_name, changed=False, accept_failed=False, deadline=None):
+def wait_for_cluster(client, module, waiter_name, deadline, changed=False, accept_failed=False):
     """Wait for the cluster; accept_failed ends the wait without failing when the cluster is FAILED, DELETING, or gone.
 
     deadline limits the wait to what is left of the run's shared wait_timeout budget.
@@ -1382,7 +1382,7 @@ def retry_while_in_use(module, operation, deadline, on_in_use=None, **request):
             sleep_until_next_poll(module, deadline)
 
 
-def list_cluster_compute(client, module, deadline=None):
+def list_cluster_compute(client, module, deadline):
     """Return the names of the cluster's managed node groups and Fargate profiles that are not being deleted.
 
     Compute that is being deleted blocks DeleteCluster only until it is gone, so the delete keeps retrying for it. The
@@ -1401,13 +1401,13 @@ def list_cluster_compute(client, module, deadline=None):
     )
     compute = ([], [])
     for (list_method, list_key, describe_method, describe_key, name_key), active in zip(listings, compute):
-        if deadline is not None and time.monotonic() >= deadline:
+        if time.monotonic() >= deadline:
             return compute
 
         try:
             for page in client.get_paginator(list_method).paginate(clusterName=name):
                 for item in page.get(list_key, []):
-                    if deadline is not None and time.monotonic() >= deadline:
+                    if time.monotonic() >= deadline:
                         return compute
 
                     try:
@@ -1419,7 +1419,7 @@ def list_cluster_compute(client, module, deadline=None):
                     if response[describe_key]["status"] != "DELETING":
                         active.append(item)
 
-                if deadline is not None and time.monotonic() >= deadline:
+                if time.monotonic() >= deadline:
                     return compute
         except (BotoCoreError, ClientError):
             # A listing of a cluster that is gone, or that the caller cannot read, reports no compute, and DeleteCluster
@@ -1429,7 +1429,7 @@ def list_cluster_compute(client, module, deadline=None):
     return compute
 
 
-def require_no_cluster_compute(client, module, error, deadline=None):
+def require_no_cluster_compute(client, module, error, deadline):
     """Fail on a DeleteCluster rejection caused by managed node groups or Fargate profiles, which is not transient."""
     nodegroups, fargate_profiles = list_cluster_compute(client, module, deadline=deadline)
     if nodegroups or fargate_profiles:
@@ -1442,11 +1442,9 @@ def require_no_cluster_compute(client, module, error, deadline=None):
         )
 
 
-def wait_for_update(client, module, update_id, changed=False, deadline=None):
+def wait_for_update(client, module, update_id, deadline, changed=False):
     """Wait for a cluster update; deadline limits the wait to what is left of the run's wait_timeout budget."""
     name = module.params["name"]
-    if deadline is None:
-        deadline = wait_deadline(module)
 
     last_update = {}
     while time.monotonic() < deadline:
@@ -1472,11 +1470,9 @@ def wait_for_update(client, module, update_id, changed=False, deadline=None):
     )
 
 
-def wait_for_cluster_updates(client, module, deadline=None):
+def wait_for_cluster_updates(client, module, deadline):
     """Wait for in-progress cluster updates; deadline limits the wait to what is left of the run's budget."""
     name = module.params["name"]
-    if deadline is None:
-        deadline = wait_deadline(module)
 
     require_client_methods(
         module,
@@ -2172,7 +2168,7 @@ def ensure_present(client, module, deadline=None):
     exit_result(module, resource_changed, current, "present")
 
 
-def exit_already_deleting(client, module, current, deadline=None):
+def exit_already_deleting(client, module, current, deadline):
     """Exit unchanged for a cluster another actor is deleting, waiting for the delete when wait is set."""
     if not module.params["wait"]:
         exit_result(module, False, current, "absent")

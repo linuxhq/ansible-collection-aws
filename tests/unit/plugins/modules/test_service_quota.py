@@ -1,7 +1,6 @@
 from unittest.mock import Mock, call, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.module_utils import sdk
 from ansible_collections.linuxhq.aws.plugins.modules import service_quota as plugin
@@ -10,6 +9,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    sdk_error,
 )
 
 
@@ -17,10 +17,6 @@ def params(**overrides):
     values = {"context_id": None, "quota_code": "L-1", "service_code": "ec2", "value": 10.0}
     values.update(overrides)
     return values
-
-
-def missing(operation):
-    return ClientError({"Error": {"Code": "NoSuchResourceException", "Message": "gone"}}, operation)
 
 
 def run(module, history=None):
@@ -186,7 +182,7 @@ def test_non_adjustable_quota_at_the_desired_value_is_unchanged():
 
 def test_missing_applied_quota_falls_back_to_default():
     client = Mock()
-    client.get_service_quota.side_effect = missing("GetServiceQuota")
+    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
     client.get_aws_default_service_quota.return_value = {"Quota": {"Value": 10.0}}
     result = run(FakeModule(params(), client=client))[0]
 
@@ -267,8 +263,8 @@ def test_mismatched_quota_context_fails_before_requesting():
 )
 def test_missing_quota_fails(context_id, identifier):
     client = Mock()
-    client.get_service_quota.side_effect = missing("GetServiceQuota")
-    client.get_aws_default_service_quota.side_effect = missing("GetAWSDefaultServiceQuota")
+    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
+    client.get_aws_default_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetAWSDefaultServiceQuota")
     result = run(FakeModule(params(context_id=context_id), client=client))[0]
 
     assert isinstance(result, ModuleFail)
@@ -286,7 +282,10 @@ RESOURCE_SCOPE_QUOTA = {
 
 def test_context_without_applied_value_requests_a_resource_level_increase():
     client = Mock()
-    client.get_service_quota.side_effect = [missing("GetServiceQuota"), {"Quota": RESOURCE_SCOPE_QUOTA}]
+    client.get_service_quota.side_effect = [
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
+        {"Quota": RESOURCE_SCOPE_QUOTA},
+    ]
     client.request_service_quota_increase.return_value = {
         "RequestedQuota": {"DesiredValue": 10.0, "QuotaContext": {"ContextId": "arn:resource"}}
     }
@@ -303,7 +302,10 @@ def test_context_without_applied_value_requests_a_resource_level_increase():
 
 def test_context_without_applied_value_check_mode_reports_the_context():
     client = Mock()
-    client.get_service_quota.side_effect = [missing("GetServiceQuota"), missing("GetServiceQuota")]
+    client.get_service_quota.side_effect = [
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
+    ]
     client.get_aws_default_service_quota.return_value = {"Quota": {"Value": 5.0}}
     result = run(FakeModule(params(context_id="arn:resource"), check_mode=True, client=client))[0]
 
@@ -316,7 +318,7 @@ def test_context_without_applied_value_check_mode_reports_the_context():
 def test_context_without_applied_value_at_the_desired_value_is_unchanged():
     client = Mock()
     client.get_service_quota.side_effect = [
-        missing("GetServiceQuota"),
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
         {"Quota": dict(RESOURCE_SCOPE_QUOTA, Value=10.0)},
     ]
     result = run(FakeModule(params(context_id="arn:resource"), client=client))[0]

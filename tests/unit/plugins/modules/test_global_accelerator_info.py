@@ -7,6 +7,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     assert_module_contract,
+    sdk_error,
 )
 
 
@@ -163,10 +164,6 @@ def test_missing_accelerator_arn_returns_an_empty_list():
     client.list_tags_for_resource.assert_not_called()
 
 
-def not_found(code, operation):
-    return plugin.ClientError({"Error": {"Code": code, "Message": "gone"}}, operation)
-
-
 def run_listing(params, accelerators, listing):
     """Run main() over listed accelerators; listing is the paginated_query_with_retries side effect."""
     client = Mock()
@@ -188,7 +185,7 @@ def run_listing(params, accelerators, listing):
 def test_accelerator_disappearing_before_its_listeners_are_listed_is_omitted():
     def listing(client, method, **kwargs):
         if kwargs["AcceleratorArn"] == "arn:gone":
-            raise not_found("AcceleratorNotFoundException", "ListListeners")
+            raise sdk_error("AcceleratorNotFoundException", "ListListeners")
 
         return {"Listeners": []}
 
@@ -206,7 +203,7 @@ def test_listener_disappearing_before_its_endpoint_groups_are_listed_is_omitted(
             return {"Listeners": [{"ListenerArn": "arn:gone"}, {"ListenerArn": "arn:kept"}]}
 
         if kwargs["ListenerArn"] == "arn:gone":
-            raise not_found("ListenerNotFoundException", "ListEndpointGroups")
+            raise sdk_error("ListenerNotFoundException", "ListEndpointGroups")
 
         return {"EndpointGroups": []}
 

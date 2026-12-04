@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.modules import ec2_placement_group_info as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -9,6 +8,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    sdk_error,
 )
 
 GROUPS = [
@@ -74,17 +74,13 @@ def test_group_ids_are_matched_locally():
     assert require_client_methods.call_args.args[3] == {"describe_placement_groups": ()}
 
 
-def not_found(code):
-    return ClientError({"Error": {"Code": code, "Message": "unknown"}}, "DescribePlacementGroups")
-
-
 def test_shared_group_ids_are_described_by_id_one_at_a_time():
     shared = {"GroupId": "pg-shared", "GroupName": "shared", "State": "available", "Strategy": "cluster"}
     client = Mock()
     client.describe_placement_groups.side_effect = [
-        not_found("InvalidPlacementGroup.Unknown"),
+        sdk_error("InvalidPlacementGroup.Unknown", "DescribePlacementGroups"),
         {"PlacementGroups": [shared]},
-        not_found("InvalidParameterValue"),
+        sdk_error("InvalidParameterValue", "DescribePlacementGroups"),
     ]
     module = FakeModule(
         params(group_ids=["pg-missing", "pg-2", "pg-shared", "bad"], filters={"strategy": "cluster"}), client=client
@@ -116,7 +112,7 @@ def test_shared_group_ids_keep_the_group_name_filter():
 
 def test_shared_group_describe_failure_names_the_group():
     client = Mock()
-    client.describe_placement_groups.side_effect = not_found("UnauthorizedOperation")
+    client.describe_placement_groups.side_effect = sdk_error("UnauthorizedOperation", "DescribePlacementGroups")
     result, _require, _query = run(FakeModule(params(group_ids=["pg-shared"]), client=client), [])
 
     assert result.values["msg"] == "Unable to describe EC2 placement group pg-shared"

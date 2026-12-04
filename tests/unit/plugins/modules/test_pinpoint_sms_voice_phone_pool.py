@@ -807,45 +807,29 @@ def test_describe_pool_returns_the_described_pool_without_comparing_its_id():
     assert describe.call_args.kwargs == {"changed": False, "PoolIds": ["arn:aws:sms-voice:us-east-1:1:pool/pool-1"]}
 
 
-def test_absent_does_not_return_stale_data_when_delete_races():
-    missing = plugin.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-        "DeletePool",
-    )
-    client = Mock()
-    client.delete_pool.side_effect = missing
-    module = FakeModule({"pool_id": "pool-1", "state": "absent"})
-    with (
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            plugin,
-            "describe_pools",
-            return_value=[active_pool(DeletionProtectionEnabled=False)],
-        ),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is False
-    assert "pool" not in raised.value.values
-
-
-def test_absent_delete_race_after_disabling_deletion_protection_reports_changed():
+@pytest.mark.parametrize(("deletion_protection_enabled", "changed"), [(True, True), (False, False)])
+def test_absent_delete_race_reports_whether_deletion_protection_was_disabled(deletion_protection_enabled, changed):
     client = Mock()
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=False)
-    client.delete_pool.side_effect = not_found()
+    client.delete_pool.side_effect = sdk_error("ResourceNotFoundException", "DeletePool")
     module = FakeModule({"pool_id": "pool-1", "state": "absent"})
     with (
         patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
-        patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
+        patch.object(
+            plugin,
+            "describe_pools",
+            return_value=[active_pool(DeletionProtectionEnabled=deletion_protection_enabled)],
+        ),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"] is True
+    assert raised.value.values["changed"] is changed
+    # No stale pool data is returned.
     assert "pool" not in raised.value.values
+    assert client.update_pool.called is changed
 
 
 def test_wait_reuses_the_described_pool_after_update():
@@ -1023,7 +1007,8 @@ def test_wait_timeout_after_create_reports_changed():
     assert raised.value.values["msg"].startswith("Timed out waiting for AWS End User Messaging SMS phone pool pool-1")
 
 
-def test_delete_failure_after_disabling_deletion_protection_reports_changed():
+@pytest.mark.parametrize(("deletion_protection_enabled", "changed"), [(True, True), (False, False)])
+def test_delete_failure_reports_whether_deletion_protection_was_disabled(deletion_protection_enabled, changed):
     client = Mock()
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=False)
     client.delete_pool.side_effect = sdk_error()
@@ -1032,27 +1017,17 @@ def test_delete_failure_after_disabling_deletion_protection_reports_changed():
         patch.object(plugin, "require_client_methods"),
         # No notify configuration uses the pool.
         patch.object(plugin, "require_no_notify_configurations"),
-        patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
+        patch.object(
+            plugin,
+            "describe_pools",
+            return_value=[active_pool(DeletionProtectionEnabled=deletion_protection_enabled)],
+        ),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"] is True
-
-
-def test_delete_failure_without_earlier_changes_reports_unchanged():
-    client = Mock()
-    client.delete_pool.side_effect = sdk_error()
-    module = FakeModule({"pool_id": "pool-1", "state": "absent", "wait_delay": 1, "wait_timeout": 1})
-    with (
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "describe_pools", return_value=[active_pool()]),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is False
-    client.update_pool.assert_not_called()
+    assert raised.value.values["changed"] is changed
+    assert client.update_pool.called is changed
 
 
 def test_pool_id_search_paths_gate_describe_by_pool_ids():
@@ -1082,10 +1057,6 @@ def test_origination_identities_use_the_pool_arn():
     assert result["OriginationIdentities"] == [{"OriginationIdentity": "phone-1"}]
 
 
-def not_found():
-    return plugin.ClientError({"Error": {"Code": "ResourceNotFoundException"}}, "operation")
-
-
 @pytest.mark.parametrize("deleted_by", ["list_pool_origination_identities", "list_tags_for_resource"])
 def test_find_pool_skips_a_pool_deleted_during_the_scan(deleted_by):
     deleted = {"MessageType": "TRANSACTIONAL", "PoolArn": "arn:pool-1", "PoolId": "pool-1", "Status": "ACTIVE"}
@@ -1095,13 +1066,13 @@ def test_find_pool_skips_a_pool_deleted_during_the_scan(deleted_by):
 
     def list_identities(client, method_name, PoolId):
         if deleted_by == "list_pool_origination_identities" and PoolId == "arn:pool-1":
-            raise not_found()
+            raise sdk_error("ResourceNotFoundException")
 
         return {"OriginationIdentities": [PHONE_ORIGINATION]}
 
     def list_tags(ResourceArn, aws_retry):
         if deleted_by == "list_tags_for_resource" and ResourceArn == "arn:pool-1":
-            raise not_found()
+            raise sdk_error("ResourceNotFoundException")
 
         return {"Tags": [{"Key": "Name", "Value": "first"}]}
 
@@ -1119,9 +1090,11 @@ def test_find_pool_skips_a_pool_deleted_during_the_scan(deleted_by):
 @pytest.mark.parametrize("helper", ["pool_with_origination_identities", "pool_with_tags"])
 def test_pool_detail_reads_fail_when_the_pool_is_missing_by_default(helper):
     client = Mock()
-    client.list_tags_for_resource.side_effect = not_found()
+    client.list_tags_for_resource.side_effect = sdk_error("ResourceNotFoundException")
     with (
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=not_found()),
+        patch.object(
+            pinpoint_sms_voice, "paginated_query_with_retries", side_effect=sdk_error("ResourceNotFoundException")
+        ),
         pytest.raises(ModuleFail) as raised,
     ):
         getattr(plugin, helper)(client, FakeModule({}), {"PoolArn": "arn:pool-1", "PoolId": "pool-1"})
@@ -1674,7 +1647,7 @@ def named_pools_client(names):
 
     def list_tags(ResourceArn, aws_retry):
         if names[ResourceArn] is None:
-            raise not_found()
+            raise sdk_error("ResourceNotFoundException")
 
         return {"Tags": [{"Key": "Name", "Value": names[ResourceArn]}]}
 

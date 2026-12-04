@@ -479,7 +479,6 @@ UNMANAGED_ENDPOINT_CREATION_DEFAULTS = {
         "TargetNameServerMetricsEnabled": False,
     },
 }
-IP_ADDRESS_REQUEST_FIELDS = ("ip", "ip_id", "ipv6", "subnet_id")
 # Addresses that never became usable or lost their network interface; they are replaced.
 FAILED_IP_ADDRESS_STATUSES = {
     "FAILED_CREATION",
@@ -1071,16 +1070,17 @@ def reconcile_resolver_endpoint_ip_addresses(client, module, endpoint, desired, 
     # Addresses listed before an addition; an address missing from them was added by this run.
     known_ip_ids = {listed["IpId"] for listed in endpoint.get("IpAddresses") or []}
     for index, (operation, ip_address) in enumerate(changes):
-        if operation == "remove":
-            normalized_ip_address = boto3_resource_to_ansible_dict(ip_address, transform_tags=False, force_tags=False)
-            ip_address = {
-                field: normalized_ip_address.get(field)
-                for field in IP_ADDRESS_REQUEST_FIELDS
-                if normalized_ip_address.get(field) is not None
+        if operation == "add":
+            request_ip_address = snake_dict_to_camel_dict(ip_address, capitalize_first=True)
+        else:
+            # A removed address is a listed AWS entry; only its identifying fields are sent.
+            request_ip_address = {
+                field: ip_address[field]
+                for field in ("Ip", "IpId", "Ipv6", "SubnetId")
+                if ip_address.get(field) is not None
             }
 
         try:
-            request_ip_address = snake_dict_to_camel_dict(ip_address, capitalize_first=True)
             if operation == "add":
                 response = client.associate_resolver_endpoint_ip_address(
                     IpAddress=request_ip_address,

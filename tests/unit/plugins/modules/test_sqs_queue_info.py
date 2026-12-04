@@ -1,7 +1,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import EndpointConnectionError
 from botocore.session import get_session
 from botocore.stub import Stubber
 
@@ -15,6 +15,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_module_contract,
     documented_returns,
     model_client,
+    sdk_error,
 )
 
 NOT_FOUND_CODES = ("AWS.SimpleQueueService.NonExistentQueue", "QueueDoesNotExist")
@@ -26,10 +27,6 @@ def params(**overrides):
     values = {"name": None, "queue_name_prefix": None, "queue_owner_aws_account_id": None}
     values.update(overrides)
     return values
-
-
-def missing(code, operation):
-    return ClientError({"Error": {"Code": code, "Message": "missing"}}, operation)
 
 
 def queue_client(attributes=None, tags=None):
@@ -82,7 +79,7 @@ def test_untagged_queue_returns_empty_tags():
 @pytest.mark.parametrize("code", NOT_FOUND_CODES)
 def test_get_queue_skips_a_missing_queue(code):
     client = queue_client()
-    client.get_queue_attributes.side_effect = missing(code, "GetQueueAttributes")
+    client.get_queue_attributes.side_effect = sdk_error(code, "GetQueueAttributes")
 
     assert plugin.get_queue(client, FakeModule({}), "https://sqs/queue") is None
 
@@ -90,14 +87,14 @@ def test_get_queue_skips_a_missing_queue(code):
 @pytest.mark.parametrize("code", NOT_FOUND_CODES)
 def test_get_queue_skips_a_queue_deleted_before_its_tags_are_read(code):
     client = queue_client()
-    client.list_queue_tags.side_effect = missing(code, "ListQueueTags")
+    client.list_queue_tags.side_effect = sdk_error(code, "ListQueueTags")
 
     assert plugin.get_queue(client, FakeModule({}), "https://sqs/queue") is None
 
 
 def test_get_queue_url_accepts_modeled_not_found_error():
     client = Mock()
-    client.get_queue_url.side_effect = missing("QueueDoesNotExist", "GetQueueUrl")
+    client.get_queue_url.side_effect = sdk_error("QueueDoesNotExist", "GetQueueUrl")
     module = FakeModule(params(name="missing"), client=client)
     result, require_client_methods = run(module)
 
@@ -165,7 +162,7 @@ def test_queue_without_owner_reads_tags_without_looking_up_the_caller():
 @pytest.mark.parametrize(
     "identity",
     [
-        Mock(side_effect=missing("InvalidClientTokenId", "GetCallerIdentity")),
+        Mock(side_effect=sdk_error("InvalidClientTokenId", "GetCallerIdentity")),
         Mock(side_effect=EndpointConnectionError(endpoint_url="https://vpce-0123.sqs.us-east-1.vpce.amazonaws.com")),
     ],
 )
@@ -180,7 +177,7 @@ def test_unknown_caller_reads_tags_as_before(identity):
 
 def test_missing_queue_with_owner_does_not_look_up_the_caller():
     sqs = Mock()
-    sqs.get_queue_url.side_effect = missing("QueueDoesNotExist", "GetQueueUrl")
+    sqs.get_queue_url.side_effect = sdk_error("QueueDoesNotExist", "GetQueueUrl")
     sts = Mock()
     module = service_module(OTHER_ACCOUNT, sqs, sts)
     result, _require = run(module)

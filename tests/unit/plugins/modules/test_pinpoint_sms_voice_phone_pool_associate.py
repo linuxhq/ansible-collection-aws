@@ -12,6 +12,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_module_contract,
     assert_module_rejects,
     model_mock_client,
+    sdk_error,
 )
 
 
@@ -424,13 +425,6 @@ def test_absent_with_empty_origination_identity_still_reports_no_association(che
     client.disassociate_origination_identity.assert_not_called()
 
 
-def pool_not_found():
-    return pinpoint_sms_voice.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
-        "ListPoolOriginationIdentities",
-    )
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_present_fails_when_pool_does_not_exist(check_mode):
     client = Mock()
@@ -439,7 +433,11 @@ def test_present_fails_when_pool_does_not_exist(check_mode):
         check_mode=check_mode,
     )
     with (
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=pool_not_found()),
+        patch.object(
+            pinpoint_sms_voice,
+            "paginated_query_with_retries",
+            side_effect=sdk_error("ResourceNotFoundException", "ListPoolOriginationIdentities"),
+        ),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -454,7 +452,11 @@ def test_absent_reports_no_change_when_pool_does_not_exist():
         associate_params(iso_country_code=None, origination_identity="sender-1", pool_id="pool-missing", state="absent")
     )
     with (
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=pool_not_found()),
+        patch.object(
+            pinpoint_sms_voice,
+            "paginated_query_with_retries",
+            side_effect=sdk_error("ResourceNotFoundException", "ListPoolOriginationIdentities"),
+        ),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
@@ -567,7 +569,7 @@ def test_absent_fails_without_mutation_for_sole_sender_id(origination_identity, 
     [
         {"return_value": {"Pools": [{"PoolId": "pool-1", "Status": "DELETING"}]}},
         {"return_value": {"Pools": []}},
-        {"side_effect": pool_not_found()},
+        {"side_effect": sdk_error("ResourceNotFoundException", "ListPoolOriginationIdentities")},
     ],
     ids=["deleting", "empty", "not-found"],
 )

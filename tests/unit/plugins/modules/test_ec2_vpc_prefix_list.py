@@ -456,28 +456,6 @@ def test_tag_keys_may_contain_128_characters_but_not_129():
     assert_module_rejects(plugin, params, "tag keys must contain 1 to 128 characters and values at most 256 characters")
 
 
-def test_absent_does_not_repeat_an_in_progress_delete():
-    client = Mock()
-    module = FakeModule({"name": "main", "wait": False})
-    current = {
-        "PrefixListId": "pl-1",
-        "PrefixListName": "main",
-        "State": "delete-in-progress",
-    }
-    with (
-        patch.object(
-            plugin,
-            "get_customer_managed_prefix_list_by_name",
-            return_value=current,
-        ),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module, OWNER)
-
-    assert not raised.value.values["changed"]
-    client.delete_managed_prefix_list.assert_not_called()
-
-
 def test_absent_reports_unchanged_when_prefix_list_disappears():
     client = Mock()
     client.delete_managed_prefix_list.side_effect = plugin.ClientError(
@@ -1007,37 +985,6 @@ def test_max_entries_headroom_avoids_resizing():
     )
 
 
-def test_empty_description_matches_an_entry_without_description():
-    client = Mock()
-    module = FakeModule(present_params([{"cidr": "10.0.0.0/8", "description": ""}]))
-    with (
-        patch.object(plugin, "get_current", return_value=(prefix_list(), [{"Cidr": "10.0.0.0/8"}])),
-        patch.object(plugin, "modify_prefix_list") as modify,
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, module, OWNER)
-
-    assert result.value.values["changed"] is False
-    modify.assert_not_called()
-
-
-def test_empty_description_clears_a_description_without_sending_it():
-    client = Mock()
-    module = FakeModule(present_params([{"cidr": "10.0.0.0/8", "description": ""}]))
-    current = prefix_list()
-    with (
-        patch.object(plugin, "get_current", return_value=(current, [{"Cidr": "10.0.0.0/8", "Description": "old"}])),
-        patch.object(plugin, "modify_prefix_list", return_value=prefix_list(Version=2)) as modify,
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, module, OWNER)
-
-    assert result.value.values["changed"] is True
-    modify.assert_called_once_with(
-        client, module, current, changed=False, add_entries=[{"cidr": "10.0.0.0/8"}], remove_entries=None
-    )
-
-
 # Live: EC2 stores no description, and rejects a tag key, made only of any of these.
 BLANK_TEXT = [
     " ",
@@ -1069,7 +1016,7 @@ def run_present_main(params, current, described_entries, check_mode=False, clien
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("description", BLANK_TEXT + [" " * 256])
+@pytest.mark.parametrize("description", ["", *BLANK_TEXT, " " * 256])
 def test_whitespace_description_matches_an_entry_without_description(description, check_mode):
     # Live: EC2 stores no description for one made only of whitespace, and re-adding the CIDR with it is rejected
     # (InvalidPrefixListModification: an entry with the CIDR and description (null) already exists).
@@ -1086,10 +1033,11 @@ def test_whitespace_description_matches_an_entry_without_description(description
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_whitespace_description_clears_a_description_without_sending_it(check_mode):
+@pytest.mark.parametrize("description", ["", " "])
+def test_whitespace_description_clears_a_description_without_sending_it(description, check_mode):
     current = prefix_list()
     result, modify, _reconcile = run_present_main(
-        {"entries": [{"cidr": "10.0.0.0/8", "description": " "}]},
+        {"entries": [{"cidr": "10.0.0.0/8", "description": description}]},
         current,
         [{"Cidr": "10.0.0.0/8", "Description": "old"}],
         check_mode=check_mode,
@@ -1925,10 +1873,11 @@ def test_present_recreates_a_prefix_list_that_is_being_deleted(check_mode):
         assert raised.value.values["prefix_list"]["prefix_list_id"] == "pl-2"
 
 
+@pytest.mark.parametrize("wait_set", [True, False])
 @pytest.mark.parametrize("check_mode", [True, False])
-def test_absent_waits_for_an_in_progress_delete_when_wait_is_set(check_mode):
+def test_absent_waits_for_an_in_progress_delete_only_when_wait_is_set(check_mode, wait_set):
     client = Mock()
-    module = FakeModule({"name": "main", "wait": True}, check_mode=check_mode)
+    module = FakeModule({"name": "main", "wait": wait_set}, check_mode=check_mode)
     with (
         patch.object(
             plugin,
@@ -1941,7 +1890,7 @@ def test_absent_waits_for_an_in_progress_delete_when_wait_is_set(check_mode):
         plugin.ensure_absent(client, module, OWNER)
 
     assert raised.value.values == {"changed": False, "name": "main", "prefix_list_id": "pl-1", "state": "absent"}
-    if check_mode:
+    if check_mode or not wait_set:
         wait.assert_not_called()
     else:
         wait.assert_called_once_with(client, module, "pl-1", "managed_prefix_list_deleted", deadline=ANY)

@@ -631,13 +631,9 @@ def test_absent_tolerates_disappearing_prerequisites():
     client.release_phone_number.assert_not_called()
 
 
-def not_found(operation):
-    return plugin.ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}}, operation)
-
-
 def test_absent_deletion_protection_race_after_disassociation_reports_changed():
     client = Mock()
-    client.update_phone_number.side_effect = not_found("UpdatePhoneNumber")
+    client.update_phone_number.side_effect = sdk_error("ResourceNotFoundException", "UpdatePhoneNumber")
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
     with (
         patch.object(
@@ -661,7 +657,7 @@ def test_absent_deletion_protection_race_after_disassociation_reports_changed():
 def test_absent_release_race_reports_whether_the_number_was_changed(deletion_protection_enabled, pool_id, changed):
     client = Mock()
     client.update_phone_number.return_value = existing_number(DeletionProtectionEnabled=False)
-    client.release_phone_number.side_effect = not_found("ReleasePhoneNumber")
+    client.release_phone_number.side_effect = sdk_error("ResourceNotFoundException", "ReleasePhoneNumber")
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
     with (
         patch.object(
