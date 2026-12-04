@@ -30,17 +30,12 @@ def test_module_contract():
     assert captured["argument_spec"]["filters"]["type"] == "dict"
 
 
-def test_scalar_filters_are_converted_to_association_filters():
-    result, require_client_methods, query_list = run(FakeModule({"filters": {"Name": "document"}}, client=Mock()), [])
+@pytest.mark.parametrize("value", ["document", ["document"]])
+def test_scalar_filters_are_converted_to_association_filters(value):
+    result, require_client_methods, query_list = run(FakeModule({"filters": {"Name": value}}, client=Mock()), [])
 
     assert result.values["associations"] == []
     assert require_client_methods.call_args.args[3]["list_associations"] == ("AssociationFilterList",)
-    assert query_list.call_args.kwargs["AssociationFilterList"] == [{"key": "Name", "value": "document"}]
-
-
-def test_single_value_list_filters_are_accepted():
-    _result, _require, query_list = run(FakeModule({"filters": {"Name": ["document"]}}, client=Mock()), [])
-
     assert query_list.call_args.kwargs["AssociationFilterList"] == [{"key": "Name", "value": "document"}]
 
 

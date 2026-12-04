@@ -1,0 +1,8 @@
+---
+trivial:
+  - ec2_transit_gateway_route_table - require a wait deadline in internal wait helpers.
+  - pinpoint_sms_voice_phone_pool_associate - build the disassociation request and its SDK check in one place.
+  - route53_resolver - drop an unreachable missing-endpoint check from the needs-action check.
+  - service_quota - document that the open request warning applies only when O(value) is above the current quota.
+  - ssm_document_info - read the listed format and tags of each document directly.
+  - Merge or remove duplicate unit tests.

@@ -90,10 +90,9 @@ def test_endpoint_groups_are_nested_under_their_listener():
         },
         client=client,
     )
-    require = Mock()
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods", require),
+        patch.object(plugin, "require_client_methods"),
         patch.object(
             plugin, "get_accelerator_by_arn", return_value={"AcceleratorArn": "arn:accelerator", "Name": "main"}
         ),
@@ -112,9 +111,6 @@ def test_endpoint_groups_are_nested_under_their_listener():
     listener = raised.value.values["accelerators"][0]["listeners"][0]
     assert listener["accelerator_arn"] == "arn:accelerator"
     assert listener["endpoint_groups"][0]["endpoint_group_arn"] == "arn:endpoint-group"
-    required_methods = {method for call in require.call_args_list for method in call.args[3]}
-    assert "list_listeners" in required_methods
-    assert "list_endpoint_groups" in required_methods
 
 
 def test_listing_methods_are_checked_once_for_every_accelerator_and_listener():

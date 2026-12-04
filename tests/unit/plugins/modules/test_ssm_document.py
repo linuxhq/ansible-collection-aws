@@ -794,18 +794,6 @@ def test_get_document_reports_a_missing_document_version():
     assert client.get_document.call_args.kwargs["DocumentVersion"] == "2"
 
 
-@pytest.mark.parametrize("document_version", ["$DEFAULT", "2"])
-def test_absent_ignores_document_version(document_version):
-    client = Mock(describe_document=Mock(return_value={"Document": described()}))
-    with pytest.raises(ModuleExit) as raised:
-        plugin.ensure_absent(client, FakeModule(params(state="absent", document_version=document_version, wait=False)))
-
-    assert raised.value.values["changed"] is True
-    client.describe_document.assert_called_once_with(DocumentVersion="$LATEST", Name="example", aws_retry=True)
-    client.get_document.assert_not_called()
-    client.delete_document.assert_called_once_with(Name="example", aws_retry=True)
-
-
 def test_default_version_check_mode_predicts_the_promoted_latest_version():
     current = document({"schemaVersion": "1.2"})
     latest = document({"schemaVersion": "2.2"}, DocumentVersion="2")
@@ -892,7 +880,11 @@ def test_default_version_update_fails_when_the_document_is_deleted_after_the_def
 @pytest.mark.parametrize("document_format", ["JSON", "TEXT", "YAML"])
 def test_absent_deletes_documents_of_every_format(document_format, check_mode):
     client = Mock(describe_document=Mock(return_value={"Document": described(document_format)}))
-    module = FakeModule(params(state="absent", content=None, document_type=None, wait=False), check_mode=check_mode)
+    # document_version is ignored: the latest version is described and the whole document is deleted.
+    module = FakeModule(
+        params(state="absent", content=None, document_type=None, document_version="2", wait=False),
+        check_mode=check_mode,
+    )
     with pytest.raises(ModuleExit) as raised:
         plugin.ensure_absent(client, module)
 

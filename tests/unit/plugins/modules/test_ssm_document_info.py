@@ -150,7 +150,13 @@ def test_listed_documents_without_the_requested_version_are_omitted(version):
         ),
     )
     module = FakeModule(params(**version), client=client)
-    result, _require, _query = run(module, [{"Name": "first"}, {"Name": "second"}])
+    result, _require, _query = run(
+        module,
+        [
+            {"DocumentFormat": "JSON", "Name": "first", "Tags": []},
+            {"DocumentFormat": "JSON", "Name": "second", "Tags": []},
+        ],
+    )
 
     assert [document["name"] for document in result.values["documents"]] == ["second"]
 
@@ -187,9 +193,9 @@ def test_listed_documents_that_cannot_be_served_in_the_requested_format_are_skip
         get_document=Mock(return_value={"Content": "echo", "DocumentFormat": "TEXT", "Name": "text"}),
     )
     identifiers = [
-        {"DocumentFormat": "JSON", "Name": "json"},
-        {"DocumentFormat": "YAML", "Name": "yaml"},
-        {"DocumentFormat": "TEXT", "Name": "text"},
+        {"DocumentFormat": "JSON", "Name": "json", "Tags": []},
+        {"DocumentFormat": "YAML", "Name": "yaml", "Tags": []},
+        {"DocumentFormat": "TEXT", "Name": "text", "Tags": []},
     ]
     result, _require, _query = run(FakeModule(params(document_format="TEXT"), client=client), identifiers)
 

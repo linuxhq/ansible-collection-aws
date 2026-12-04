@@ -22,6 +22,8 @@ def test_module_contract():
 
 
 def test_empty_filters_query_every_product_like_the_api():
+    # The paginator always sets FormatVersion, and GetProducts returns it even with an empty PriceList (live).
+    response = {"FormatVersion": "aws_v2", "PriceList": []}
     module = FakeModule(
         params(),
         client=Mock(),
@@ -29,21 +31,21 @@ def test_empty_filters_query_every_product_like_the_api():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(
-            plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
-        ) as query,
+        patch.object(plugin, "paginated_query_with_retries", return_value=response) as query,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
     assert raised.value.values["products"] == []
     query.assert_called_once_with(module._client, "get_products", FormatVersion="aws_v1", ServiceCode="AmazonEC2")
+    assert raised.value.values["format_version"] == "aws_v2"
 
 
-def test_product_terms_use_snake_case_fields_and_keep_codes():
+@pytest.mark.parametrize("filter_type", ["TERM_MATCH", "EQUALS"])
+def test_product_terms_use_snake_case_fields_and_keep_codes(filter_type):
     client = Mock()
     module = FakeModule(
-        params(filters=[{"field": "instanceType", "type": "TERM_MATCH", "value": "t3"}]),
+        params(filters=[{"field": "instanceType", "type": filter_type, "value": "t3"}]),
         client=client,
     )
     terms = {
@@ -97,28 +99,10 @@ def test_product_terms_use_snake_case_fields_and_keep_codes():
     query.assert_called_once_with(
         client,
         "get_products",
-        Filters=[{"Field": "instanceType", "Type": "TERM_MATCH", "Value": "t3"}],
+        Filters=[{"Field": "instanceType", "Type": filter_type, "Value": "t3"}],
         FormatVersion="aws_v1",
         ServiceCode="AmazonEC2",
     )
-
-
-def test_non_default_filter_types_are_forwarded():
-    module = FakeModule(
-        params(filters=[{"field": "instanceType", "type": "EQUALS", "value": "t3"}]),
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}
-        ) as query,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert query.call_args.kwargs["Filters"] == [{"Field": "instanceType", "Type": "EQUALS", "Value": "t3"}]
 
 
 def test_max_results_is_sent_to_the_query():
@@ -156,21 +140,3 @@ def test_pricing_client_uses_the_selected_region():
     # module.client() connects to module.region; the module no longer overrides it.
     assert module.client.call_args.args == ("pricing",)
     assert "region" not in module.client.call_args.kwargs
-
-
-def test_format_version_is_returned_from_the_response():
-    # The paginator always sets FormatVersion, and GetProducts returns it even with an empty PriceList (live).
-    response = {"FormatVersion": "aws_v2", "PriceList": []}
-    module = FakeModule(
-        params(),
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", return_value=response),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["format_version"] == "aws_v2"

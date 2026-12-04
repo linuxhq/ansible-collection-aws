@@ -132,15 +132,6 @@ def test_empty_string_clears_configured_attribute():
     client.set_sms_attributes.assert_called_once_with(attributes={"DefaultSenderID": ""}, aws_retry=True)
 
 
-def test_check_mode_predicts_attributes_without_reading_again():
-    client = Mock()
-    client.get_sms_attributes.return_value = {"attributes": {"MonthlySpendLimit": "1"}}
-    result, _require = run(FakeModule(params(default_sms_type="Transactional"), client=client, check_mode=True))
-
-    assert result.values["attributes"] == {"default_sms_type": "Transactional", "monthly_spend_limit": "1"}
-    assert client.get_sms_attributes.call_count == 1
-
-
 def test_check_mode_omits_cleared_attributes():
     client = Mock()
     client.get_sms_attributes.return_value = {"attributes": {"DefaultSenderID": "old", "MonthlySpendLimit": "1"}}
@@ -150,6 +141,7 @@ def test_check_mode_omits_cleared_attributes():
 
     assert result.values["changed"] is True
     assert result.values["attributes"] == {"default_sms_type": "Transactional", "monthly_spend_limit": "1"}
+    assert client.get_sms_attributes.call_count == 1
     client.set_sms_attributes.assert_not_called()
 
 

@@ -62,7 +62,7 @@ def test_listing_uses_shared_pagination():
     module = FakeModule({"id": None}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require_methods,
         patch.object(
             plugin,
             "query_list",
@@ -74,19 +74,6 @@ def test_listing_uses_shared_pagination():
 
     assert raised.value.values["delegation_sets"] == [{"id": "delegation-1"}]
     query.assert_called_once()
-
-
-def test_listing_requires_pagination_parameters():
-    client = Mock()
-    module = FakeModule({"id": None}, client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require_methods,
-        patch.object(plugin, "query_list", return_value=[]),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
     require_methods.assert_called_once_with(
         module,
         client,

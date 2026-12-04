@@ -1188,7 +1188,7 @@ def wait_for_resolver_endpoint_status(client, module, resolver_endpoint_id, stat
 
 
 def fail_if_resolver_endpoint_needs_action(module, endpoint, changed):
-    if endpoint is None or endpoint.get("Status") != "ACTION_NEEDED":
+    if endpoint.get("Status") != "ACTION_NEEDED":
         return
 
     module.fail_json(

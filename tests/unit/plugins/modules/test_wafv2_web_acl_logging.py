@@ -100,23 +100,8 @@ def test_unusable_arn_fails_before_aws(resource_arn, message):
     require_client_methods.assert_not_called()
 
 
-def test_check_mode_returns_desired_logging_configuration():
-    client = Mock()
-    result = run_present(client, FakeModule(params(), check_mode=True), None)
-
-    assert result.values["changed"]
-    assert result.values["logging_configuration"] == {
-        "log_destination_configs": ["arn:log"],
-        "log_scope": "CUSTOMER",
-        "log_type": "WAF_LOGS",
-        "managed_by_firewall_manager": False,
-        "resource_arn": ARN,
-    }
-    client.get_web_acl.assert_called_once_with(**WEB_ACL, aws_retry=True)
-    client.put_logging_configuration.assert_not_called()
-
-
-def test_new_logging_configuration_is_put_after_the_web_acl_is_found():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_new_logging_configuration_is_put_after_the_web_acl_is_found(check_mode):
     client = Mock()
     stored = {
         "LogDestinationConfigs": ["arn:log"],
@@ -126,12 +111,16 @@ def test_new_logging_configuration_is_put_after_the_web_acl_is_found():
         "ResourceArn": ARN,
     }
     client.put_logging_configuration.return_value = {"LoggingConfiguration": stored}
-    result = run_present(client, FakeModule(params()), None)
+    result = run_present(client, FakeModule(params(), check_mode=check_mode), None)
 
     client.get_web_acl.assert_called_once_with(**WEB_ACL, aws_retry=True)
-    client.put_logging_configuration.assert_called_once_with(
-        LoggingConfiguration={"LogDestinationConfigs": ["arn:log"], "ResourceArn": ARN}, aws_retry=True
-    )
+    if check_mode:
+        client.put_logging_configuration.assert_not_called()
+    else:
+        client.put_logging_configuration.assert_called_once_with(
+            LoggingConfiguration={"LogDestinationConfigs": ["arn:log"], "ResourceArn": ARN}, aws_retry=True
+        )
+
     assert result.values["changed"] is True
     assert result.values["logging_configuration"] == {
         "log_destination_configs": ["arn:log"],

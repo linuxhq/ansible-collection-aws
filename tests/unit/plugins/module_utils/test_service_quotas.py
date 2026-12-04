@@ -16,38 +16,32 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import Fak
 
 
 @pytest.mark.parametrize(
-    ("response", "context_id"),
+    ("response", "identifier", "context_id", "resource_scope"),
     [
-        ({"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "wrong"}}}, "expected"),
-        ({"Quota": {"Value": 5.0}}, "expected"),
+        ({"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "wrong"}}}, "ec2/L-1 for expected", "expected", False),
+        ({"Quota": {"Value": 5.0}}, "ec2/L-1 for expected", "expected", False),
+        ({"Quota": {"Value": 5.0, "QuotaContext": {"ContextScope": "ACCOUNT"}}}, "ec2/L-1", None, True),
     ],
 )
-def test_quota_from_response_rejects_invalid_response(response, context_id):
+def test_quota_from_response_rejects_invalid_response(response, identifier, context_id, resource_scope):
     with pytest.raises(ModuleFail) as raised:
-        quota_from_response(FakeModule({}), response, "ec2/L-1 for expected", context_id)
+        quota_from_response(FakeModule({}), response, identifier, context_id, resource_scope=resource_scope)
 
     assert "mismatched quota context" in raised.value.values["msg"]
 
 
-def test_quota_from_response_rejects_a_non_resource_scope():
-    response = {"Quota": {"Value": 5.0, "QuotaContext": {"ContextScope": "ACCOUNT"}}}
-    with pytest.raises(ModuleFail) as raised:
-        quota_from_response(FakeModule({}), response, "ec2/L-1", resource_scope=True)
-
-    assert "mismatched quota context" in raised.value.values["msg"]
-
-
-@pytest.mark.parametrize("quota", [{"Value": 5.0}, {"Value": 5.0, "QuotaContext": {"ContextScope": "RESOURCE"}}])
-def test_quota_from_response_accepts_a_resource_scope(quota):
+@pytest.mark.parametrize(
+    ("quota", "identifier", "context_id", "resource_scope"),
+    [
+        ({"Value": 5.0}, "ec2/L-1", None, True),
+        ({"Value": 5.0, "QuotaContext": {"ContextScope": "RESOURCE"}}, "ec2/L-1", None, True),
+        ({"Value": 5.0, "QuotaContext": {"ContextId": "arn:context"}}, "ec2/L-1 for arn:context", "arn:context", False),
+    ],
+)
+def test_quota_from_response_accepts_matching_context(quota, identifier, context_id, resource_scope):
     response = {"Quota": quota}
 
-    assert quota_from_response(FakeModule({}), response, "ec2/L-1", resource_scope=True) == quota
-
-
-def test_quota_from_response_accepts_matching_context():
-    quota = {"Value": 5.0, "QuotaContext": {"ContextId": "arn:context"}}
-
-    assert quota_from_response(FakeModule({}), {"Quota": quota}, "ec2/L-1 for arn:context", "arn:context") == quota
+    assert quota_from_response(FakeModule({}), response, identifier, context_id, resource_scope=resource_scope) == quota
 
 
 def test_get_quota_returns_the_applied_quota():

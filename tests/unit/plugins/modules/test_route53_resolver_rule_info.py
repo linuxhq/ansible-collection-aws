@@ -85,6 +85,11 @@ def test_associations_are_listed_for_the_found_rules(filters, association_kwargs
     assert query.call_args_list[1].kwargs == association_kwargs
     # Filters is checked only when it is sent.
     assert require.call_args.args[3]["list_resolver_rule_associations"] == ("NextToken", *association_kwargs)
+    # Detail methods are checked only once rules exist.
+    assert [sorted(call.args[3]) for call in require.call_args_list] == [
+        ["list_resolver_rules"],
+        ["list_resolver_rule_associations", "list_tags_for_resource"],
+    ]
 
 
 def test_rule_deleted_during_listing_is_dropped():
@@ -139,23 +144,6 @@ def test_associations_are_grouped_by_rule_and_expose_vpc_ids():
     assert rules[0]["vpc_ids"] == ["vpc-1"]
     assert rules[0]["tags"] == {"Name": "main"}
     assert rules[1]["vpc_ids"] == ["vpc-2"]
-
-
-def test_detail_methods_are_checked_only_when_rules_exist():
-    module = FakeModule({"filters": None}, client=Mock())
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "query_list", side_effect=[[{"Arn": "arn:rule-1", "Id": "rule-1"}], []]),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"Tags": []}),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert [sorted(call.args[3]) for call in require.call_args_list] == [
-        ["list_resolver_rules"],
-        ["list_resolver_rule_associations", "list_tags_for_resource"],
-    ]
 
 
 def test_rule_shared_with_this_account_skips_the_tag_lookup():

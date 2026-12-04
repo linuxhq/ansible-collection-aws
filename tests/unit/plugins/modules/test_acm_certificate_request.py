@@ -600,32 +600,6 @@ def test_summaries_without_a_domain_name_are_skipped():
     client.request_certificate.assert_not_called()
 
 
-def test_check_mode_predicts_request_next_to_summaries_without_a_domain_name():
-    client = Mock()
-    module = FakeModule(
-        {
-            "domain_name": "example.com",
-            "idempotency_token": None,
-            "purge_tags": True,
-            "subject_alternative_names": None,
-            "tags": None,
-        },
-        check_mode=True,
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", return_value=[DOMAINLESS_SUMMARY]),
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.main()
-
-    assert result.value.values == {"changed": True}
-    client.describe_certificate.assert_not_called()
-    client.request_certificate.assert_not_called()
-
-
 def test_truncated_summary_names_are_described():
     client = Mock()
     client.describe_certificate.return_value = issued_certificate("arn:truncated")
@@ -790,20 +764,6 @@ def test_tag_limit_ignores_aws_reserved_tags():
     result = run_tagged_request(client, {"New": "y"}, purge_tags=False)
 
     assert result["changed"] is True
-    client.add_tags_to_certificate.assert_called_once_with(
-        CertificateArn="arn:match", Tags=[{"Key": "New", "Value": "y"}], aws_retry=True
-    )
-
-
-def test_merged_tags_under_the_limit_are_added():
-    client = Mock()
-    client.list_tags_for_certificate.return_value = {
-        "Tags": [{"Key": f"Existing{index}", "Value": "x"} for index in range(49)]
-    }
-
-    result = run_tagged_request(client, {"New": "y"}, purge_tags=False)
-
-    assert result["changed"] is True
     client.remove_tags_from_certificate.assert_not_called()
     client.add_tags_to_certificate.assert_called_once_with(
         CertificateArn="arn:match", Tags=[{"Key": "New", "Value": "y"}], aws_retry=True
@@ -885,13 +845,14 @@ def test_check_mode_predicts_request_without_waiting():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", return_value=[]) as query,
+        patch.object(plugin, "query_list", return_value=[DOMAINLESS_SUMMARY]) as query,
         pytest.raises(ModuleExit) as result,
     ):
         plugin.main()
 
     assert result.value.values == {"changed": True}
     query.assert_called_once()
+    client.describe_certificate.assert_not_called()
     client.request_certificate.assert_not_called()
 
 

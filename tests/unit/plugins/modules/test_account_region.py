@@ -152,44 +152,33 @@ def test_default_region_cannot_be_disabled():
     assert "default Regions cannot be disabled" in raised.value.values["msg"]
 
 
-def test_enable_waits_for_disabling_region_even_without_final_wait():
+@pytest.mark.parametrize(
+    ("state", "previous", "next_status", "waiter_name", "steady_statuses", "mutation"),
+    [
+        ("present", "DISABLING", "ENABLING", "region_disabled", plugin.ABSENT_STEADY_STATUSES, "enable_region"),
+        ("absent", "ENABLING", "DISABLING", "region_enabled", plugin.PRESENT_STEADY_STATUSES, "disable_region"),
+    ],
+)
+def test_opposite_transition_is_waited_for_even_without_final_wait(
+    state, previous, next_status, waiter_name, steady_statuses, mutation
+):
     module = FakeModule({"name": "af-south-1", "wait": False, "wait_timeout": 1800})
     client = Mock()
     with (
         patch.object(
             plugin,
             "get_region_opt_status",
-            side_effect=["DISABLING", "ENABLING"],
+            side_effect=[previous, next_status],
         ),
         patch.object(plugin, "wait_for_region") as wait_for_region,
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit),
     ):
-        plugin.ensure_present(client, module)
+        getattr(plugin, f"ensure_{state}")(client, module)
 
-    wait_for_region.assert_called_once_with(client, module, "region_disabled", plugin.ABSENT_STEADY_STATUSES)
-    client.enable_region.assert_called_once_with(RegionName="af-south-1", aws_retry=True)
-    assert require.call_args.args[3] == {"enable_region": ("RegionName",)}
-
-
-def test_disable_waits_for_enabling_region_even_without_final_wait():
-    module = FakeModule({"name": "af-south-1", "wait": False, "wait_timeout": 1800})
-    client = Mock()
-    with (
-        patch.object(
-            plugin,
-            "get_region_opt_status",
-            side_effect=["ENABLING", "DISABLING"],
-        ),
-        patch.object(plugin, "wait_for_region") as wait_for_region,
-        patch.object(plugin, "require_client_methods") as require,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_absent(client, module)
-
-    wait_for_region.assert_called_once_with(client, module, "region_enabled", plugin.PRESENT_STEADY_STATUSES)
-    client.disable_region.assert_called_once_with(RegionName="af-south-1", aws_retry=True)
-    assert require.call_args.args[3] == {"disable_region": ("RegionName",)}
+    wait_for_region.assert_called_once_with(client, module, waiter_name, steady_statuses)
+    getattr(client, mutation).assert_called_once_with(RegionName="af-south-1", aws_retry=True)
+    assert require.call_args.args[3] == {mutation: ("RegionName",)}
 
 
 def test_account_id_is_sent_with_every_region_call():
@@ -294,13 +283,13 @@ def test_final_wait_receives_the_remaining_wait_budget(state, previous, steady):
 
 
 @pytest.mark.parametrize(
-    ("state", "statuses"),
-    [("present", ["DISABLING"]), ("absent", ["ENABLING"])],
+    ("state", "previous"),
+    [("present", "DISABLING"), ("absent", "ENABLING")],
 )
-def test_final_wait_times_out_when_the_opposite_transition_spent_the_budget(state, statuses):
+def test_final_wait_times_out_when_the_opposite_transition_spent_the_budget(state, previous):
     module = FakeModule({"name": "af-south-1", "state": state, "wait": True, "wait_delay": 30, "wait_timeout": 1800})
     client = Mock()
-    client.get_region_opt_status.side_effect = [{"RegionOptStatus": status} for status in statuses]
+    client.get_region_opt_status.return_value = {"RegionOptStatus": previous}
     with (
         patch.object(wait_utils.time, "monotonic", side_effect=[100, 1900]),
         patch.object(plugin, "require_client_methods"),

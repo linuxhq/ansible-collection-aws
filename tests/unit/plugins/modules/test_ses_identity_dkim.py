@@ -44,11 +44,13 @@ def test_module_contract():
     assert captured["argument_spec"]["signing_enabled"] == {"default": True, "type": "bool"}
 
 
-def test_enabled_easy_dkim_is_unchanged():
-    client = client_with(EASY)
+@pytest.mark.parametrize("origin", ["AWS_SES", "AWS_SES_US_EAST_1"])
+def test_enabled_easy_dkim_is_unchanged(origin):
+    client = client_with(dict(EASY, SigningAttributesOrigin=origin))
     result, _require = run(FakeModule(params(), client=client))
 
     assert not result.values["changed"]
+    assert result.values["dkim_attributes"]["signing_attributes_origin"] == origin
     assert result.values["dkim_attributes"]["tokens"] == ["a", "b", "c"]
     client.put_email_identity_dkim_signing_attributes.assert_not_called()
     client.put_email_identity_dkim_attributes.assert_not_called()
@@ -59,6 +61,7 @@ def test_enabled_easy_dkim_is_unchanged():
     [
         {"SigningEnabled": False, "Status": "NOT_STARTED"},
         {"SigningAttributesOrigin": "EXTERNAL", "SigningEnabled": True, "Tokens": []},
+        {"SigningAttributesOrigin": "AWS_SES_US_EAST_1", "SigningEnabled": True, "Tokens": []},
     ],
 )
 def test_easy_dkim_tokens_are_generated(current):
@@ -180,28 +183,6 @@ def test_missing_identity_fails():
     result, _require = run(FakeModule(params(), client=client))
 
     assert result.values["msg"] == "AWS SES identity example.com does not exist"
-
-
-def test_regional_easy_dkim_with_tokens_is_not_regenerated():
-    regional = dict(EASY, SigningAttributesOrigin="AWS_SES_US_EAST_1")
-    client = client_with(regional)
-    result, _require = run(FakeModule(params(), client=client))
-
-    assert not result.values["changed"]
-    assert result.values["dkim_attributes"]["signing_attributes_origin"] == "AWS_SES_US_EAST_1"
-    assert result.values["dkim_attributes"]["tokens"] == ["a", "b", "c"]
-    client.put_email_identity_dkim_signing_attributes.assert_not_called()
-    client.put_email_identity_dkim_attributes.assert_not_called()
-
-
-def test_regional_easy_dkim_without_tokens_is_generated():
-    client = client_with({"SigningAttributesOrigin": "AWS_SES_US_EAST_1", "SigningEnabled": True, "Tokens": []}, EASY)
-    result, _require = run(FakeModule(params(), client=client))
-
-    assert result.values["changed"]
-    client.put_email_identity_dkim_signing_attributes.assert_called_once_with(
-        EmailIdentity="example.com", SigningAttributesOrigin="AWS_SES", aws_retry=True
-    )
 
 
 def test_return_documents_every_dkim_attribute():

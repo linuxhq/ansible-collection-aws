@@ -227,11 +227,13 @@ def test_matching_details_without_review_details_are_submitted(details):
     client.put_account_details.assert_called_once()
 
 
-def test_changed_details_with_a_case_id_are_submitted():
+@pytest.mark.parametrize("review_details", [{"case_id": "177395777700734"}, {"status": "DENIED"}])
+def test_changed_details_are_submitted_for_an_existing_review(review_details):
     client = Mock()
-    details = dict(DETAILS, review_details={"case_id": "177395777700734"})
+    details = dict(DETAILS, review_details=review_details)
+    module = FakeModule(params(website_url="https://example.org"), client=client)
     result, _require, _get = run(
-        FakeModule(params(website_url="https://example.org"), client=client),
+        module,
         {"details": details, "production_access_enabled": False},
         {"details": details, "production_access_enabled": False},
     )
@@ -240,6 +242,8 @@ def test_changed_details_with_a_case_id_are_submitted():
     request = client.put_account_details.call_args.kwargs
     assert request["WebsiteURL"] == "https://example.org"
     assert request["AdditionalContactEmailAddresses"] == ["existing@example.com"]
+    # The DENIED warning is only for a request that would not be resubmitted.
+    module.warn.assert_not_called()
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -268,22 +272,6 @@ def test_supplied_contacts_replace_existing_addresses():
 
     assert result.values["changed"]
     assert client.put_account_details.call_args.kwargs["AdditionalContactEmailAddresses"] == ["new@example.com"]
-
-
-def test_denied_request_with_new_details_is_resubmitted():
-    client = Mock()
-    details = dict(DETAILS, review_details={"status": "DENIED"})
-    module = FakeModule(params(website_url="https://example.org"), client=client)
-    result, _require, _get = run(
-        module,
-        {"details": details, "production_access_enabled": False},
-        {"details": details, "production_access_enabled": False},
-    )
-
-    assert result.values["changed"]
-    assert client.put_account_details.call_args.kwargs["WebsiteURL"] == "https://example.org"
-    # The DENIED warning is only for a request that would not be resubmitted.
-    module.warn.assert_not_called()
 
 
 def test_use_case_description_does_not_trigger_a_request():

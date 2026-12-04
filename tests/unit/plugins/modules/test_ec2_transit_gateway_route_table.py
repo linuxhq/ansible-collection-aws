@@ -42,7 +42,7 @@ def test_route_delete_tolerates_route_disappearing(code):
         patch.object(plugin, "require_client_methods"),
     ):
         changed, route = plugin.ensure_route_absent(
-            client, module, "tgw-rtb-1", "10.0.0.0/8", {"State": "active", "Type": "static"}
+            client, module, "tgw-rtb-1", "10.0.0.0/8", {"State": "active", "Type": "static"}, deadline=0
         )
 
     assert changed is False
@@ -868,8 +868,9 @@ def test_purge_skips_prefix_list_references():
 def test_tgw_absence_waits_until_deleting_route_disappears():
     route = {"Type": "static", "State": "deleting", "DestinationCidrBlock": "10.0.0.0/24"}
     with patch.object(plugin, "get_route", side_effect=[route, None]) as get, patch.object(plugin.time, "sleep"):
+        module = FakeModule({"wait_timeout": 10, "wait_delay": 1})
         result = plugin.wait_for_route_absent(
-            Mock(), FakeModule({"wait_timeout": 10, "wait_delay": 1}), "tgw-rtb-1", "10.0.0.0/24"
+            Mock(), module, "tgw-rtb-1", "10.0.0.0/24", deadline=plugin.wait_deadline(module)
         )
 
     assert result is None
@@ -1103,11 +1104,13 @@ def test_absent_check_mode_skips_deleting_route_wait(wait):
     client = Mock()
     with patch.object(plugin, "wait_for_route_absent", side_effect=AssertionError("Unexpected route wait")):
         check = plugin.ensure_route_absent(
-            client, FakeModule({"wait": wait}, check_mode=True), "tgw-rtb-1", "10.0.0.0/8", route
+            client, FakeModule({"wait": wait}, check_mode=True), "tgw-rtb-1", "10.0.0.0/8", route, deadline=0
         )
 
     with patch.object(plugin, "wait_for_route_absent", return_value=None) as wait_for_route_absent:
-        real = plugin.ensure_route_absent(Mock(), FakeModule({"wait": wait}), "tgw-rtb-1", "10.0.0.0/8", route)
+        real = plugin.ensure_route_absent(
+            Mock(), FakeModule({"wait": wait}), "tgw-rtb-1", "10.0.0.0/8", route, deadline=0
+        )
 
     # A waited real run finds no route once EC2 stops returning it; check mode predicts the same.
     assert check == real == (False, None if wait else route)
@@ -1401,11 +1404,11 @@ def test_route_table_wait_timeout_names_target_state():
     module = FakeModule({"wait_delay": 1, "wait_timeout": 1})
     with (
         patch.object(plugin, "get_route_table_by_id", return_value={"State": "deleting"}),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 0, 2]),
+        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 2]),
         patch.object(plugin.time, "sleep"),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_route_table(Mock(), module, "tgw-rtb-1", {"deleted"}, absent_is_success=True)
+        plugin.wait_for_route_table(Mock(), module, "tgw-rtb-1", {"deleted"}, deadline=1, absent_is_success=True)
 
     assert (
         raised.value.values["msg"]
@@ -1478,10 +1481,10 @@ def test_route_wait_timeout_reports_earlier_changes(changed):
     with (
         patch.object(plugin, "get_route", return_value=None),
         patch.object(plugin.time, "sleep"),
-        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 0, 2]),
+        patch.object(plugin.time, "monotonic", side_effect=[0, 0, 2]),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired, changed=changed)
+        plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired, deadline=1, changed=changed)
 
     assert raised.value.values["changed"] is changed
 
@@ -1501,6 +1504,7 @@ def test_route_delete_without_wait_returns_the_route_as_deleted(state, returned)
             "tgw-rtb-1",
             "10.0.0.0/8",
             {"DestinationCidrBlock": "10.0.0.0/8", "State": "active", "Type": "static"},
+            deadline=0,
         )
 
     assert changed
@@ -1525,7 +1529,9 @@ def test_route_table_wait_stops_when_available_is_unreachable(route_tables, chan
         patch.object(plugin.time, "sleep") as sleep,
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_route_table(Mock(), module, "tgw-rtb-1", {"available"}, changed=changed)
+        plugin.wait_for_route_table(
+            Mock(), module, "tgw-rtb-1", {"available"}, deadline=plugin.wait_deadline(module), changed=changed
+        )
 
     assert (
         raised.value.values["msg"] == "Unable to wait for EC2 transit gateway route table tgw-rtb-1 to become available"
@@ -1541,7 +1547,12 @@ def test_route_table_wait_retries_a_route_table_not_yet_visible():
         patch.object(plugin, "get_route_table_by_id", side_effect=[None, available]),
         patch.object(plugin.time, "sleep") as sleep,
     ):
-        assert plugin.wait_for_route_table(Mock(), module, "tgw-rtb-1", {"available"}) == available
+        assert (
+            plugin.wait_for_route_table(
+                Mock(), module, "tgw-rtb-1", {"available"}, deadline=plugin.wait_deadline(module)
+            )
+            == available
+        )
 
     sleep.assert_called_once_with(1)
 
@@ -1562,7 +1573,7 @@ def test_route_wait_stops_when_the_route_is_removed(routes, blackhole):
         patch.object(plugin.time, "sleep") as sleep,
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired, changed=True)
+        plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired, deadline=plugin.wait_deadline(module), changed=True)
 
     target = "blackhole" if blackhole else "active"
     assert raised.value.values["msg"] == f"Unable to wait for EC2 transit gateway route 10.0.0.0/8 to become {target}"
@@ -1578,7 +1589,9 @@ def test_route_wait_retries_a_route_not_yet_visible():
         patch.object(plugin, "get_route", side_effect=[None, route]),
         patch.object(plugin.time, "sleep") as sleep,
     ):
-        assert plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired) == route
+        assert (
+            plugin.wait_for_route(Mock(), module, "tgw-rtb-1", desired, deadline=plugin.wait_deadline(module)) == route
+        )
 
     sleep.assert_called_once_with(1)
 
@@ -1593,7 +1606,13 @@ def test_absent_route_table_wait_still_treats_absence_as_success():
         ),
         patch.object(plugin.time, "sleep"),
     ):
-        assert plugin.wait_for_route_table(Mock(), module, "tgw-rtb-1", {"deleted"}, absent_is_success=True) is None
+        deadline = plugin.wait_deadline(module)
+        assert (
+            plugin.wait_for_route_table(
+                Mock(), module, "tgw-rtb-1", {"deleted"}, deadline=deadline, absent_is_success=True
+            )
+            is None
+        )
 
 
 def listed_by_state(route_tables):

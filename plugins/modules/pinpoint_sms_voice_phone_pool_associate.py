@@ -250,6 +250,11 @@ def association_request(module):
     )
 
 
+def disassociation_request(module):
+    # Live: AWS replays a disassociation that reuses a token, even after a re-association, without disassociating.
+    return {key: value for key, value in association_request(module).items() if key != "ClientToken"}
+
+
 def exit_result(module, changed, association):
     module.exit_json(
         changed=changed,
@@ -350,8 +355,7 @@ def ensure_absent(client, module):
             msg=last_phone_number_message(origination_identity, pool_id, is_phone_number_identity(association)),
         )
 
-    # Live: AWS replays a disassociation that reuses a token, even after a re-association, without disassociating.
-    request = {key: value for key, value in association_request(module).items() if key != "ClientToken"}
+    request = disassociation_request(module)
     # AWS requires a phone number's country to disassociate it, and lists a phone number under its only country.
     if changed and "IsoCountryCode" not in request and is_phone_number_identity(association):
         request = dict(request, IsoCountryCode=association["IsoCountryCode"])
@@ -432,16 +436,12 @@ def main():
         retry_decorator=AWSRetry.jittered_backoff(),
     )
 
-    origination_parameters = tuple(association_request(module))
-
     methods = {"list_pool_origination_identities": ("PoolId", "NextToken")}
     if state == "present":
-        methods["associate_origination_identity"] = origination_parameters
+        methods["associate_origination_identity"] = tuple(association_request(module))
 
     if state == "absent":
-        methods["disassociate_origination_identity"] = tuple(
-            parameter for parameter in origination_parameters if parameter != "ClientToken"
-        )
+        methods["disassociate_origination_identity"] = tuple(disassociation_request(module))
 
     require_client_methods(module, client, "Pinpoint SMS Voice V2", methods)
 

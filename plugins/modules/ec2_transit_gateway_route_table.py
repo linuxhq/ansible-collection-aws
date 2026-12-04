@@ -467,17 +467,14 @@ def wait_for_route_table(
     module,
     transit_gateway_route_table_id,
     desired_states,
+    deadline,
     absent_is_success=False,
     changed=False,
-    deadline=None,
 ):
     """Wait for a route table state; changed reports earlier modifications, for failure results.
 
     deadline limits the wait to what is left of the run's shared wait_timeout budget.
     """
-    if deadline is None:
-        deadline = wait_deadline(module)
-
     route_table = {}
     seen = False
     target = " or ".join(sorted(desired_states))
@@ -600,14 +597,11 @@ def check_mode_route(desired):
     return route
 
 
-def wait_for_route(client, module, transit_gateway_route_table_id, desired, changed=False, deadline=None):
+def wait_for_route(client, module, transit_gateway_route_table_id, desired, deadline, changed=False):
     """Wait for a route; changed reports earlier modifications, for failure results.
 
     deadline limits the wait to what is left of the run's shared wait_timeout budget.
     """
-    if deadline is None:
-        deadline = wait_deadline(module)
-
     route = {}
     seen = False
     target = "blackhole" if desired.get("blackhole") else "active"
@@ -649,15 +643,12 @@ def wait_for_route(client, module, transit_gateway_route_table_id, desired, chan
 
 
 def wait_for_route_absent(
-    client, module, transit_gateway_route_table_id, destination_cidr_block, changed=False, deadline=None
+    client, module, transit_gateway_route_table_id, destination_cidr_block, deadline, changed=False
 ):
     """Wait for a route to be removed; changed reports earlier modifications, for failure results.
 
     deadline limits the wait to what is left of the run's shared wait_timeout budget.
     """
-    if deadline is None:
-        deadline = wait_deadline(module)
-
     route = {}
 
     while time.monotonic() < deadline:
@@ -677,7 +668,7 @@ def wait_for_route_absent(
 
 
 def ensure_route_absent(
-    client, module, transit_gateway_route_table_id, destination_cidr_block, route, changed=False, deadline=None
+    client, module, transit_gateway_route_table_id, destination_cidr_block, route, deadline, changed=False
 ):
     """Remove the static route; route is the current route as get_route() selects it, or None.
 
