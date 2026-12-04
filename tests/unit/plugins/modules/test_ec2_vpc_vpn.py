@@ -279,7 +279,7 @@ def ensure(client, module, connection):
 def test_results_return_generated_secrets_without_mutating_input(connection):
     # Provider data is returned unmodified; callers protect it with task-level no_log.
     original = deepcopy(connection)
-    result = plugin.normalize_connection(connection)
+    result = plugin.boto3_resource_to_ansible_dict(connection)
     assert result["customer_gateway_configuration"] == "<xml>EXAMPLE_GENERATED_SECRET</xml>"
     assert [tunnel["pre_shared_key"] for tunnel in result["options"]["tunnel_options"]] == [
         "EXAMPLE_GENERATED_SECRET",
@@ -306,7 +306,7 @@ def test_results_omit_a_key_ec2_does_not_return(connection):
     # Live: EC2 omits PreSharedKey for a key stored in Secrets Manager; nothing is invented in its place.
     del connection["CustomerGatewayConfiguration"]
     connection["Options"]["TunnelOptions"][1].pop("PreSharedKey")
-    result = plugin.normalize_connection(connection)
+    result = plugin.boto3_resource_to_ansible_dict(connection)
     assert "customer_gateway_configuration" not in result
     assert result["options"]["tunnel_options"][0]["pre_shared_key"] == "EXAMPLE_GENERATED_SECRET"
     assert "pre_shared_key" not in result["options"]["tunnel_options"][1]
@@ -314,7 +314,7 @@ def test_results_omit_a_key_ec2_does_not_return(connection):
 
 def test_null_tags_are_normalized_and_compared(params, connection):
     connection["Tags"] = None
-    assert plugin.normalize_connection(connection)["tags"] == {}
+    assert plugin.boto3_resource_to_ansible_dict(connection)["tags"] == {}
     assert plugin.desired_tags(FakeModule(params), connection) == ({"Name": "branch"}, [])
 
 
@@ -744,7 +744,7 @@ def test_check_mode_predicts_all_changes_without_mutation(params, connection):
     result = ensure(client, FakeModule(params, check_mode=True), connection)
     assert result["changed"]
     assert client.mock_calls == []
-    assert result["vpn_connection"] == plugin.normalize_connection(connection)
+    assert result["vpn_connection"] == plugin.boto3_resource_to_ansible_dict(connection)
 
 
 def test_connection_cidr_uses_correct_api(params, connection):
@@ -1950,7 +1950,7 @@ def test_tunnel_bandwidth_converges_and_reruns_without_change(params, transit_co
     assert result["changed"] is changed
     if check_mode or not changed:
         assert client.mock_calls == []
-        assert result["vpn_connection"] == plugin.normalize_connection(transit_connection)
+        assert result["vpn_connection"] == plugin.boto3_resource_to_ansible_dict(transit_connection)
     else:
         client.modify_vpn_connection_options.assert_called_once_with(
             VpnConnectionId="vpn-123", TunnelBandwidth=desired, aws_retry=True
@@ -2144,7 +2144,7 @@ def test_key_storage_converges_per_tunnel_and_reruns_without_change(params, conn
     assert result["changed"] is True
     if check_mode:
         assert client.mock_calls == []
-        assert result["vpn_connection"] == plugin.normalize_connection(current)
+        assert result["vpn_connection"] == plugin.boto3_resource_to_ansible_dict(current)
     else:
         assert [call[0] for call in client.mock_calls] == [
             "modify_vpn_tunnel_options",
@@ -2164,7 +2164,7 @@ def test_key_storage_converges_per_tunnel_and_reruns_without_change(params, conn
             }
             validate_parameters({key: value for key, value in call.kwargs.items() if key != "aws_retry"}, shape)
 
-        assert result["vpn_connection"] == plugin.normalize_connection(updated)
+        assert result["vpn_connection"] == plugin.boto3_resource_to_ansible_dict(updated)
 
     client.reset_mock()
     assert ensure(client, FakeModule(params, check_mode=check_mode), updated)["changed"] is False

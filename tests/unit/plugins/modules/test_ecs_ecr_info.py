@@ -7,6 +7,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     assert_module_contract,
+    sdk_error,
 )
 
 
@@ -41,13 +42,6 @@ def test_repository_filters_are_sent_to_ecr():
     assert query.call_args.kwargs["repositoryNames"] == ["app"]
 
 
-def not_found():
-    return plugin.ClientError(
-        {"Error": {"Code": "RepositoryNotFoundException", "Message": "missing"}},
-        "DescribeRepositories",
-    )
-
-
 def repository(name):
     return {"repositoryArn": f"arn:aws:ecr:us-east-1:123456789012:repository/{name}", "repositoryName": name}
 
@@ -65,9 +59,9 @@ def test_missing_repository_keeps_the_repositories_that_exist(registry_id):
             plugin,
             "paginated_query_with_retries",
             side_effect=[
-                not_found(),
+                sdk_error("RepositoryNotFoundException", "DescribeRepositories"),
                 {"repositories": [repository("app")]},
-                not_found(),
+                sdk_error("RepositoryNotFoundException", "DescribeRepositories"),
                 {"repositories": [repository("web")]},
             ],
         ) as query,
@@ -92,7 +86,11 @@ def test_single_missing_repository_returns_an_empty_list():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", side_effect=not_found()) as query,
+        patch.object(
+            plugin,
+            "paginated_query_with_retries",
+            side_effect=sdk_error("RepositoryNotFoundException", "DescribeRepositories"),
+        ) as query,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()

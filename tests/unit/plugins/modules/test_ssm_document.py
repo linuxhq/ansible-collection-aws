@@ -516,15 +516,6 @@ def test_wait_message_names_the_target_state(state):
     assert run_waiter.call_args.args[2] == f"Unable to wait for AWS Systems Manager document example to become {state}"
 
 
-def test_wait_fails_when_the_document_version_failed():
-    client = Mock(describe_document=Mock(return_value={"Document": {"Status": "Failed", "StatusInformation": "Bad"}}))
-    with patch.object(plugin, "custom_waiter"), patch.object(plugin, "run_waiter"), pytest.raises(ModuleFail) as raised:
-        plugin.wait_for_document(client, FakeModule(params()), "active", "2")
-
-    assert raised.value.values["msg"] == "AWS Systems Manager document example failed: Bad"
-    client.describe_document.assert_called_once_with(Name="example", DocumentVersion="2", aws_retry=True)
-
-
 def test_waiters_stop_on_terminal_states():
     active = {
         acceptor["expected"]: acceptor["state"]
@@ -643,7 +634,7 @@ def test_wait_without_fail_on_failed_does_not_inspect_the_status():
 
 @pytest.mark.parametrize("changed", [False, True])
 def test_wait_failures_report_whether_the_document_changed(changed):
-    client = Mock(describe_document=Mock(return_value={"Document": {"Status": "Failed"}}))
+    client = Mock(describe_document=Mock(return_value={"Document": {"Status": "Failed", "StatusInformation": "Bad"}}))
     with (
         patch.object(plugin, "custom_waiter"),
         patch.object(plugin, "run_waiter") as run_waiter,
@@ -653,6 +644,8 @@ def test_wait_failures_report_whether_the_document_changed(changed):
 
     assert run_waiter.call_args.kwargs["changed"] is changed
     assert raised.value.values["changed"] is changed
+    assert raised.value.values["msg"] == "AWS Systems Manager document example failed: Bad"
+    client.describe_document.assert_called_once_with(Name="example", DocumentVersion="2", aws_retry=True)
 
 
 def test_failure_after_create_reports_changed():
@@ -1214,22 +1207,20 @@ def test_tags_with_characters_aws_accepts_reach_aws():
     module.client.assert_called_once()
 
 
-@pytest.mark.parametrize("key", [" ", "\N{IDEOGRAPHIC SPACE}"])
-def test_create_sends_blank_tag_keys_for_aws_to_validate(key):
-    # CreateDocument, the run's only write, rejects a whitespace-only key, so the module does not validate it.
-    client = Mock()
-    client.create_document.return_value = {"DocumentDescription": {"DocumentVersion": "1", "Name": "example"}}
-    result, _wait, _get = run_present(client, FakeModule(params(tags={key: "x"})), [None, None])
-
-    assert result.values["changed"] is True
-    assert client.create_document.call_args.kwargs["Tags"] == [{"Key": key, "Value": "x"}]
-
-
 @pytest.mark.parametrize(
-    "key", ["\N{NO-BREAK SPACE}", "\N{FIGURE SPACE}", "\N{NARROW NO-BREAK SPACE}", " \N{NO-BREAK SPACE} "]
+    "key",
+    [
+        # CreateDocument, the run's only write, rejects a whitespace-only key, so the module does not validate it.
+        pytest.param(" ", id="aws-rejects-blank-space"),
+        pytest.param("\N{IDEOGRAPHIC SPACE}", id="aws-rejects-blank-ideographic-space"),
+        # Live: CreateDocument counts no-break spaces as text and stores these keys as sent.
+        pytest.param("\N{NO-BREAK SPACE}", id="aws-stores-no-break-space"),
+        pytest.param("\N{FIGURE SPACE}", id="aws-stores-no-break-figure-space"),
+        pytest.param("\N{NARROW NO-BREAK SPACE}", id="aws-stores-no-break-narrow-space"),
+        pytest.param(" \N{NO-BREAK SPACE} ", id="aws-stores-no-break-padded"),
+    ],
 )
-def test_create_sends_tag_keys_with_no_break_spaces(key):
-    # Live: CreateDocument counts no-break spaces as text and stores these keys as sent.
+def test_create_sends_whitespace_tag_keys_as_given(key):
     client = Mock()
     client.create_document.return_value = {"DocumentDescription": {"DocumentVersion": "1", "Name": "example"}}
     result, _wait, _get = run_present(client, FakeModule(params(tags={key: "x"})), [None, None])

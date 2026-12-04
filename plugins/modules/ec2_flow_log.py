@@ -396,6 +396,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
     ansible_dict_to_boto3_filter_list,
     boto3_resource_list_to_ansible_dict,
     boto3_resource_to_ansible_dict,
+    scrub_none_parameters,
 )
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.filters import (
@@ -482,7 +483,7 @@ def normalized_resource_ids(module):
 
 
 def comparable_destination_options(module):
-    return {key: value for key, value in (module.params["destination_options"] or {}).items() if value is not None}
+    return scrub_none_parameters(module.params["destination_options"] or {})
 
 
 def desired_match_fields(module, fields):

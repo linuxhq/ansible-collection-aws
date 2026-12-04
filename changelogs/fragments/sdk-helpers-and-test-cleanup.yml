@@ -1,0 +1,7 @@
+---
+trivial:
+  - ec2_vpc_vpn - build the returned connection with the shared resource conversion helper.
+  - ec2_flow_log - drop unset destination options with the shared helper.
+  - route53_resolver - send the identifying fields of a removed endpoint address without converting them twice.
+  - eks_cluster - require a wait deadline in internal wait helpers.
+  - Merge or remove duplicate unit tests and build test errors with the shared helper.

@@ -368,33 +368,11 @@ def test_supplied_token_returning_a_certificate_that_cannot_be_reused_fails_with
 
 
 def test_supplied_token_returning_a_usable_certificate_is_reported_as_requested():
-    result, _query = run_token_request(
+    result, query = run_token_request(
         {
             "CreatedAt": EARLIER,
             "Status": "PENDING_VALIDATION",
             "SubjectAlternativeNames": ["WWW.example.com", "example.com"],
-        }
-    )
-
-    assert isinstance(result, ModuleExit)
-    assert result.values == {"changed": True, "certificate_arn": "arn:replayed"}
-
-
-@pytest.mark.parametrize(
-    "created_at",
-    [
-        created_now,
-        # Clock skew between the managed node and AWS of a few seconds.
-        lambda: datetime.now(timezone.utc) - plugin.REQUEST_CLOCK_SKEW + timedelta(seconds=1),
-    ],
-    ids=["after-request", "within-clock-skew"],
-)
-def test_supplied_token_pending_certificate_created_by_the_request_is_reported_as_requested(created_at):
-    result, query = run_token_request(
-        {
-            "CreatedAt": created_at(),
-            "Status": "PENDING_VALIDATION",
-            "SubjectAlternativeNames": ["example.com", "www.example.com"],
         }
     )
 

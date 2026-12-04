@@ -1,4 +1,5 @@
 import copy
+import math
 from functools import partial
 from unittest.mock import ANY, Mock, call, patch
 
@@ -233,7 +234,10 @@ def compute_client(nodegroups=((),), fargate_profiles=((),)):
 
 def test_list_cluster_compute_reads_every_page_without_retries():
     client = compute_client([["ng-1"], ["ng-2"]], [["fp-1"]])
-    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"})) == (["ng-1", "ng-2"], ["fp-1"])
+    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"}), math.inf) == (
+        ["ng-1", "ng-2"],
+        ["fp-1"],
+    )
 
     assert [args.args[0] for args in client.get_paginator.call_args_list] == [
         "list_nodegroups",
@@ -249,7 +253,7 @@ def test_list_cluster_compute_treats_an_omitted_list_as_empty():
     client.get_paginator.side_effect = lambda method: Mock(
         paginate=Mock(return_value=iter([{}] if method == "list_nodegroups" else [{"fargateProfileNames": ["fp-1"]}]))
     )
-    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"})) == ([], ["fp-1"])
+    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"}), math.inf) == ([], ["fp-1"])
 
 
 def test_list_cluster_compute_omits_compute_that_is_being_deleted_gone_or_unreadable():
@@ -264,14 +268,14 @@ def test_list_cluster_compute_omits_compute_that_is_being_deleted_gone_or_unread
         {"nodegroup": {"status": "DEGRADED"}},
     ]
     client.describe_fargate_profile.return_value = {"fargateProfile": {"status": "DELETING"}}
-    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"})) == (["active"], [])
+    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"}), math.inf) == (["active"], [])
 
 
 def test_list_cluster_compute_treats_a_deleted_cluster_as_without_compute():
     missing = plugin.ClientError({"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}}, "ListNodegroups")
     client = Mock()
     client.get_paginator.return_value.paginate.side_effect = missing
-    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"})) == ([], [])
+    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"}), math.inf) == ([], [])
 
 
 def test_list_cluster_compute_stops_reading_at_the_deadline():
@@ -306,7 +310,7 @@ def test_list_cluster_compute_keeps_confirmed_blockers_when_another_listing_fail
         "list_fargate_profiles": Mock(paginate=Mock(side_effect=denied)),
     }
     client.get_paginator.side_effect = paginators.__getitem__
-    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"})) == (["ng-1"], [])
+    assert plugin.list_cluster_compute(client, FakeModule({"name": "example"}), math.inf) == (["ng-1"], [])
 
 
 def test_absent_tolerates_cluster_disappearing_during_delete():
@@ -761,7 +765,7 @@ def test_failed_update_stops_waiting_with_update_details():
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_update(client, module, "update-1", changed=True)
+        plugin.wait_for_update(client, module, "update-1", plugin.wait_deadline(module), changed=True)
 
     # ensure_present checks describe_update support before the first update.
     require.assert_not_called()
@@ -773,7 +777,10 @@ def test_cluster_waiter_polls_within_the_remaining_timeout():
     # custom_waiter_config shortens the delay to 10 seconds for 31 seconds left and rounds its attempts up to 5.
     waiter = Mock()
     module = FakeModule({"name": "example", "wait_delay": 30, "wait_timeout": 31})
-    plugin.wait_for_cluster(Mock(get_waiter=Mock(return_value=waiter)), module, "cluster_active")
+    with patch.object(plugin.time, "monotonic", return_value=0):
+        plugin.wait_for_cluster(
+            Mock(get_waiter=Mock(return_value=waiter)), module, "cluster_active", plugin.wait_deadline(module)
+        )
 
     # The fourth poll starts 30 seconds in, the last one within the timeout.
     waiter.wait.assert_called_once_with(name="example", WaiterConfig={"Delay": 10, "MaxAttempts": 4})
@@ -783,7 +790,8 @@ def test_cluster_waiter_uses_requested_delay():
     waiter = Mock()
     client = Mock(get_waiter=Mock(return_value=waiter))
     module = FakeModule({"name": "example", "wait_delay": 7, "wait_timeout": 70})
-    plugin.wait_for_cluster(client, module, "cluster_active")
+    with patch.object(plugin.time, "monotonic", return_value=0):
+        plugin.wait_for_cluster(client, module, "cluster_active", plugin.wait_deadline(module))
 
     client.get_waiter.assert_called_once_with("cluster_active")
     waiter.wait.assert_called_once_with(
@@ -1296,7 +1304,7 @@ def test_cluster_waiter_stops_on_a_terminal_state(waiter_name, status, state):
         stubber.add_response(
             "describe_cluster", {"cluster": {"name": "example", "status": status}}, {"name": "example"}
         )
-        plugin.wait_for_cluster(client, module, waiter_name)
+        plugin.wait_for_cluster(client, module, waiter_name, plugin.wait_deadline(module))
 
     stubber.assert_no_pending_responses()
     assert raised.value.values["msg"] == f"Unable to wait for AWS EKS cluster example to become {state}"
@@ -2154,7 +2162,7 @@ def test_cluster_updates_describe_history_once_and_poll_only_in_progress_updates
         patch.object(plugin, "paginated_query_with_retries", return_value={"updateIds": ["old", "first", "second"]}),
         patch.object(plugin.time, "sleep") as sleep,
     ):
-        plugin.wait_for_cluster_updates(client, module)
+        plugin.wait_for_cluster_updates(client, module, plugin.wait_deadline(module))
 
     require.assert_called_once_with(
         module,
@@ -2187,7 +2195,7 @@ def test_cluster_updates_share_one_deadline():
         patch.object(plugin.time, "sleep"),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_cluster_updates(client, module)
+        plugin.wait_for_cluster_updates(client, module, plugin.wait_deadline(module))
 
     assert raised.value.values["msg"] == "Timed out waiting for AWS EKS cluster updates first, second for example"
     assert client.describe_update.call_count == 4

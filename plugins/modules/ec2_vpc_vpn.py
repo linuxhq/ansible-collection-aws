@@ -887,7 +887,6 @@ try:
 except ImportError:
     pass
 
-from ansible.module_utils.common.dict_transformations import camel_dict_to_snake_dict
 from ansible.module_utils.common.text.converters import to_native
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
@@ -898,7 +897,10 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import (
     boto3_tag_specifications,
     compare_aws_tags,
 )
-from ansible_collections.amazon.aws.plugins.module_utils.transformation import scrub_none_parameters
+from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
+    boto3_resource_to_ansible_dict,
+    scrub_none_parameters,
+)
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.filters import (
     ansible_dict_to_string_filter_list,
@@ -1020,15 +1022,6 @@ TUNNEL_DEFAULTS = {
 
 
 RESERVED_TUNNEL_IPV4_NETWORKS = {f"169.254.{index}.0/30" for index in range(6)} | {"169.254.169.252/30"}
-
-
-def normalize_connection(connection):
-    result = dict(connection)
-    tags = boto3_tag_list_to_ansible_dict(result.pop("Tags", None) or [])
-    result = camel_dict_to_snake_dict(result)
-    result["tags"] = tags
-
-    return result
 
 
 def find_connections(client, module, connection_id=None, changed=False):
@@ -1761,7 +1754,7 @@ def ensure_present(client, module, connection):
     methods.update(ec2_tag_methods(tags_to_set, tags_to_remove))
     require_client_methods(module, client, "EC2", methods, changed=mutated)
     if module.check_mode:
-        module.exit_json(changed=changed, vpn_connection=normalize_connection(connection))
+        module.exit_json(changed=changed, vpn_connection=boto3_resource_to_ansible_dict(connection))
 
     pending_routes = {
         route["DestinationCidrBlock"]
@@ -1818,7 +1811,7 @@ def ensure_present(client, module, connection):
     if updated or pending_routes or pending_removals:
         connection = read_connection(client, module, connection_id, changed=mutated)
 
-    module.exit_json(changed=changed, vpn_connection=normalize_connection(connection))
+    module.exit_json(changed=changed, vpn_connection=boto3_resource_to_ansible_dict(connection))
 
 
 def wait_for_route_deleted(client, module, connection_id, route, changed=False):

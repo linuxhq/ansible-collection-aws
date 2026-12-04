@@ -11,6 +11,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    sdk_error,
 )
 
 ARN = "arn:aws:sms-voice:us-east-1:123456789012:sender-id/EXAMPLE/DE"
@@ -20,13 +21,6 @@ def params(**overrides):
     values = {"filters": None, "max_results": None, "owner": None, "sender_ids": None}
     values.update(overrides)
     return values
-
-
-def not_found():
-    return pinpoint_sms_voice.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
-        "DescribeSenderIds",
-    )
 
 
 def test_module_contract():
@@ -107,7 +101,9 @@ def test_sender_ids_are_described_one_at_a_time_and_missing_ones_omitted():
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
         patch.object(
-            pinpoint_sms_voice, "paginated_query_with_retries", side_effect=[not_found(), {"SenderIds": [found]}]
+            pinpoint_sms_voice,
+            "paginated_query_with_retries",
+            side_effect=[sdk_error("ResourceNotFoundException", "DescribeSenderIds"), {"SenderIds": [found]}],
         ) as query,
         patch.object(plugin, "query_list") as query_list,
         pytest.raises(ModuleExit) as raised,
@@ -142,7 +138,11 @@ def test_only_missing_sender_ids_return_empty_results():
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=not_found()),
+        patch.object(
+            pinpoint_sms_voice,
+            "paginated_query_with_retries",
+            side_effect=sdk_error("ResourceNotFoundException", "DescribeSenderIds"),
+        ),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
@@ -254,7 +254,7 @@ def test_listing_error_is_reported():
 
 def test_sender_id_released_while_listing_tags_is_omitted():
     client = Mock()
-    client.list_tags_for_resource.side_effect = not_found()
+    client.list_tags_for_resource.side_effect = sdk_error("ResourceNotFoundException", "DescribeSenderIds")
     module = FakeModule(params(), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),

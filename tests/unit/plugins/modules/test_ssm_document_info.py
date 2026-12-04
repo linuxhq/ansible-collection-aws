@@ -2,7 +2,6 @@ import json
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.modules import ssm_document_info as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -12,6 +11,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    sdk_error,
 )
 
 
@@ -142,14 +142,12 @@ def test_null_filter_value_is_rejected_before_listing():
     query_list.assert_not_called()
 
 
-def missing_version_error(operation="GetDocument"):
-    return ClientError({"Error": {"Code": "InvalidDocumentVersion", "Message": "no"}}, operation)
-
-
 @pytest.mark.parametrize("version", [{"document_version": "3"}, {"version_name": "production"}])
 def test_listed_documents_without_the_requested_version_are_omitted(version):
     client = Mock(
-        get_document=Mock(side_effect=[missing_version_error(), {"Content": "{}", "Name": "second"}]),
+        get_document=Mock(
+            side_effect=[sdk_error("InvalidDocumentVersion", "GetDocument"), {"Content": "{}", "Name": "second"}]
+        ),
     )
     module = FakeModule(params(**version), client=client)
     result, _require, _query = run(module, [{"Name": "first"}, {"Name": "second"}])
@@ -158,7 +156,7 @@ def test_listed_documents_without_the_requested_version_are_omitted(version):
 
 
 def test_named_document_without_the_requested_version_returns_empty():
-    client = Mock(describe_document=Mock(side_effect=missing_version_error("DescribeDocument")))
+    client = Mock(describe_document=Mock(side_effect=sdk_error("InvalidDocumentVersion", "DescribeDocument")))
     result, _require, _query = run(FakeModule(params(name="example", version_name="production"), client=client))
 
     assert result.values["document"] == {}

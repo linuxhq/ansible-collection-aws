@@ -1,7 +1,6 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.modules import wafv2_web_acl_logging as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -12,6 +11,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    sdk_error,
 )
 
 ARN = "arn:aws:wafv2:us-east-1:123456789012:regional/webacl/main/acl-1"
@@ -22,10 +22,6 @@ def params(**overrides):
     values = {"log_destination_configs": ["arn:log"], "resource_arn": ARN, "state": "present"}
     values.update(overrides)
     return values
-
-
-def nonexistent(operation):
-    return ClientError({"Error": {"Code": "WAFNonexistentItemException", "Message": "gone"}}, operation)
 
 
 def run_main(module):
@@ -170,7 +166,7 @@ def test_check_mode_predicts_the_stored_configuration_a_put_returns():
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_missing_web_acl_fails_before_logging_is_put(check_mode):
     client = Mock()
-    client.get_web_acl.side_effect = nonexistent("GetWebACL")
+    client.get_web_acl.side_effect = sdk_error("WAFNonexistentItemException", "GetWebACL")
     result = run_present(client, FakeModule(params(), check_mode=check_mode), None)
 
     assert result.values["msg"] == f"AWS WAFv2 web ACL {ARN} does not exist"
@@ -231,7 +227,9 @@ def test_absent_deletes_an_existing_configuration(check_mode):
 
 def test_absent_reports_no_change_when_configuration_disappears_during_delete():
     client = Mock()
-    client.delete_logging_configuration.side_effect = nonexistent("DeleteLoggingConfiguration")
+    client.delete_logging_configuration.side_effect = sdk_error(
+        "WAFNonexistentItemException", "DeleteLoggingConfiguration"
+    )
     current = {"LogDestinationConfigs": ["arn:log"], "ResourceArn": ARN}
     with patch.object(plugin, "get_logging_configuration", return_value=current), pytest.raises(ModuleExit) as raised:
         plugin.ensure_absent(client, FakeModule(params(state="absent")))
@@ -250,7 +248,9 @@ def test_absent_checks_only_the_methods_it_calls():
 
 
 def test_absent_reports_no_change_for_a_missing_web_acl():
-    client = Mock(get_logging_configuration=Mock(side_effect=nonexistent("GetLoggingConfiguration")))
+    client = Mock(
+        get_logging_configuration=Mock(side_effect=sdk_error("WAFNonexistentItemException", "GetLoggingConfiguration"))
+    )
     with pytest.raises(ModuleExit) as raised:
         plugin.ensure_absent(client, FakeModule(params(state="absent")))
 
