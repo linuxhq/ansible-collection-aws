@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 from botocore.session import Session
 
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
@@ -16,6 +15,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleFail,
     ModuleInitialized,
     assert_module_contract,
+    sdk_error,
 )
 
 VPC_1 = {"VPCId": "vpc-1", "VPCRegion": "us-east-1"}
@@ -38,10 +38,6 @@ def params(**overrides):
 
 def zone(vpcs, found=True, private=True, shared=False):
     return {"found": found, "private": private, "shared": shared, "vpcs": vpcs}
-
-
-def client_error(code, operation):
-    return ClientError({"Error": {"Code": code, "Message": code}}, operation)
 
 
 def run_main(module):
@@ -106,7 +102,7 @@ def test_empty_or_blank_zone_or_vpc_id_is_rejected_before_aws_calls(check_mode, 
 def test_absent_with_a_whitespace_zone_id_reports_no_change(check_mode, hosted_zone_id):
     # Live: GetHostedZone(Id=" ") fails with NoSuchHostedZone, so the real run removes nothing.
     client = Mock()
-    client.get_hosted_zone.side_effect = client_error("NoSuchHostedZone", "GetHostedZone")
+    client.get_hosted_zone.side_effect = sdk_error("NoSuchHostedZone", "GetHostedZone")
     module = FakeModule(params(hosted_zone_id=hosted_zone_id, state="absent"), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -148,7 +144,7 @@ def test_absent_with_a_blank_vpc_id_reports_no_change(check_mode, vpc_id):
 def test_absent_with_a_blank_vpc_id_on_another_accounts_zone_reports_no_change(check_mode, vpc_id):
     # The VPC owner cannot read the zone, and ListHostedZonesByVPC rejects a blank VPC ID, so it is not called.
     client = Mock()
-    client.get_hosted_zone.side_effect = client_error("AccessDenied", "GetHostedZone")
+    client.get_hosted_zone.side_effect = sdk_error("AccessDenied", "GetHostedZone")
     module = FakeModule(params(state="absent", vpc_id=vpc_id), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -215,14 +211,14 @@ def test_get_hosted_zone_reports_privacy_and_vpcs():
 
 def test_get_hosted_zone_reports_missing_zone():
     client = Mock()
-    client.get_hosted_zone.side_effect = client_error("NoSuchHostedZone", "GetHostedZone")
+    client.get_hosted_zone.side_effect = sdk_error("NoSuchHostedZone", "GetHostedZone")
     assert plugin.get_hosted_zone(client, FakeModule(params()), "Z1") == zone([], found=False, private=False)
 
 
 @pytest.mark.parametrize(("listed", "expected"), [("/hostedzone/Z1", [VPC_1]), ("Z2", [])])
 def test_zone_owned_by_another_account_is_looked_up_by_vpc(listed, expected):
     client = Mock()
-    client.get_hosted_zone.side_effect = client_error("AccessDenied", "GetHostedZone")
+    client.get_hosted_zone.side_effect = sdk_error("AccessDenied", "GetHostedZone")
     with (
         patch.object(plugin, "require_client_methods") as require_client_methods,
         patch.object(plugin, "query_list", return_value=[{"HostedZoneId": listed}]) as query_list,
@@ -282,7 +278,7 @@ def test_absent_fails_before_removing_the_last_vpc(check_mode):
 
 def test_absent_explains_last_vpc_rejection_for_shared_zone():
     client = Mock()
-    client.disassociate_vpc_from_hosted_zone.side_effect = client_error(
+    client.disassociate_vpc_from_hosted_zone.side_effect = sdk_error(
         "LastVPCAssociation", "DisassociateVPCFromHostedZone"
     )
     with (
@@ -296,7 +292,7 @@ def test_absent_explains_last_vpc_rejection_for_shared_zone():
 
 def test_absent_tolerates_association_disappearing_during_delete():
     client = Mock()
-    client.disassociate_vpc_from_hosted_zone.side_effect = client_error(
+    client.disassociate_vpc_from_hosted_zone.side_effect = sdk_error(
         "VPCAssociationNotFound", "DisassociateVPCFromHostedZone"
     )
     with (
@@ -400,7 +396,7 @@ def test_wait_failure_after_a_change_reports_changed(state):
     response = {"ChangeInfo": {"Id": "/change/C1"}}
     client.associate_vpc_with_hosted_zone.return_value = response
     client.disassociate_vpc_from_hosted_zone.return_value = response
-    client.get_waiter.return_value.wait.side_effect = client_error("Throttling", "GetChange")
+    client.get_waiter.return_value.wait.side_effect = sdk_error("Throttling", "GetChange")
     ensure = plugin.ensure_absent if state == "absent" else plugin.ensure_present
     vpcs = [VPC_1, VPC_2] if state == "absent" else [VPC_2]
     with (

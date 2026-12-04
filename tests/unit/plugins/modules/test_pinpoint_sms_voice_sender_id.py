@@ -12,6 +12,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_module_contract,
     documented_returns,
     model_mock_client,
+    sdk_error,
 )
 
 ARN = "arn:aws:sms-voice:us-east-1:123456789012:sender-id/EXAMPLE/DE"
@@ -43,14 +44,6 @@ def described(**overrides):
     }
     sender_id.update(overrides)
     return sender_id
-
-
-def client_error(code, operation, reason=None):
-    response = {"Error": {"Code": code, "Message": code}}
-    if reason:
-        response["Reason"] = reason
-
-    return plugin.ClientError(response, operation)
 
 
 def run(module, describe=None, tags=None):
@@ -194,7 +187,7 @@ def test_create(check_mode):
     module = FakeModule(
         params(deletion_protection_enabled=True, tags={"Team": "Ops"}), check_mode=check_mode, client=client
     )
-    result, require, paginate = run(module, describe=client_error("ResourceNotFoundException", "DescribeSenderIds"))
+    result, require, paginate = run(module, describe=sdk_error("ResourceNotFoundException", "DescribeSenderIds"))
 
     assert paginate.call_args == call(
         client, "describe_sender_ids", SenderIds=[{"IsoCountryCode": "DE", "SenderId": "EXAMPLE"}]
@@ -253,7 +246,7 @@ def test_create_returns_the_sender_id_in_upper_case(check_mode):
 def test_create_passes_aws_errors_through():
     # Countries that require registration are rejected by AWS, which the module reports.
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.request_sender_id.side_effect = client_error("ValidationException", "RequestSenderId")
+    client.request_sender_id.side_effect = sdk_error("ValidationException", "RequestSenderId")
     module = FakeModule(params(iso_country_code="US"), client=client)
     result, _require, _paginate = run(module, describe=None)
 
@@ -325,7 +318,7 @@ def test_deletion_protection_change(check_mode):
 
 def test_deletion_protection_update_error_reports_no_change():
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.update_sender_id.side_effect = client_error("AccessDeniedException", "UpdateSenderId")
+    client.update_sender_id.side_effect = sdk_error("AccessDeniedException", "UpdateSenderId")
     module = FakeModule(params(deletion_protection_enabled=True), client=client)
     result, _require, _paginate = run(module, describe=described())
 
@@ -381,7 +374,7 @@ def test_empty_tags_purge_existing_tags():
 def test_tag_error_after_update_reports_change():
     client = model_mock_client("pinpoint-sms-voice-v2")
     client.update_sender_id.return_value = described(DeletionProtectionEnabled=True)
-    client.tag_resource.side_effect = client_error("AccessDeniedException", "TagResource")
+    client.tag_resource.side_effect = sdk_error("AccessDeniedException", "TagResource")
     module = FakeModule(params(deletion_protection_enabled=True, tags={"Team": "Dev"}), client=client)
     result, _require, _paginate = run(module, describe=described())
 
@@ -528,7 +521,7 @@ def test_release(check_mode):
 def test_release_of_missing_sender_id_is_no_change(check_mode):
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule(params(state="absent"), check_mode=check_mode, client=client)
-    result, _require, _paginate = run(module, describe=client_error("ResourceNotFoundException", "DescribeSenderIds"))
+    result, _require, _paginate = run(module, describe=sdk_error("ResourceNotFoundException", "DescribeSenderIds"))
 
     assert result.values == {"changed": False, "state": "absent"}
     client.release_sender_id.assert_not_called()
@@ -536,7 +529,7 @@ def test_release_of_missing_sender_id_is_no_change(check_mode):
 
 def test_release_of_sender_id_released_elsewhere_is_no_change():
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.release_sender_id.side_effect = client_error("ResourceNotFoundException", "ReleaseSenderId")
+    client.release_sender_id.side_effect = sdk_error("ResourceNotFoundException", "ReleaseSenderId")
     module = FakeModule(params(state="absent"), client=client)
     result, _require, _paginate = run(module, describe=described())
 
@@ -562,8 +555,12 @@ def test_release_of_deletion_protected_sender_id_fails(check_mode):
 
 def test_release_error_is_reported():
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.release_sender_id.side_effect = client_error(
-        "ConflictException", "ReleaseSenderId", reason="SENDER_ID_ASSOCIATED_TO_POOL"
+    client.release_sender_id.side_effect = plugin.ClientError(
+        {
+            "Error": {"Code": "ConflictException", "Message": "ConflictException"},
+            "Reason": "SENDER_ID_ASSOCIATED_TO_POOL",
+        },
+        "ReleaseSenderId",
     )
     module = FakeModule(params(state="absent"), client=client)
     result, _require, _paginate = run(module, describe=described())
@@ -575,7 +572,7 @@ def test_release_error_is_reported():
 @pytest.mark.parametrize("state", ["absent", "present"])
 def test_describe_error_is_reported(state):
     module = FakeModule(params(state=state), client=model_mock_client("pinpoint-sms-voice-v2"))
-    result, _require, _paginate = run(module, describe=client_error("AccessDeniedException", "DescribeSenderIds"))
+    result, _require, _paginate = run(module, describe=sdk_error("AccessDeniedException", "DescribeSenderIds"))
 
     assert isinstance(result, ModuleFail)
     assert result.values == {"msg": "Unable to describe Pinpoint SMS Voice V2 sender ID EXAMPLE in DE"}
@@ -592,7 +589,7 @@ def test_describe_returns_the_described_sender_id_without_comparing_it():
 def test_list_tags_error_is_reported():
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule(params(tags={"Team": "Ops"}), client=client)
-    client.list_tags_for_resource.side_effect = client_error("AccessDeniedException", "ListTagsForResource")
+    client.list_tags_for_resource.side_effect = sdk_error("AccessDeniedException", "ListTagsForResource")
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),

@@ -1446,22 +1446,6 @@ def test_lookup_ignores_prefix_lists_owned_by_other_accounts():
         assert plugin.get_customer_managed_prefix_list_by_name(Mock(), FakeModule({"name": "main"}), OWNER) is None
 
 
-@pytest.mark.parametrize(
-    ("waiter_name", "target_state"),
-    [("managed_prefix_list_ready", "ready"), ("managed_prefix_list_deleted", "deleted")],
-)
-def test_wait_failure_names_target_state(waiter_name, target_state):
-    module = FakeModule({"wait_delay": 1, "wait_timeout": 60})
-    with (
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "custom_waiter", return_value=failing_waiter()),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.wait_for_prefix_list_state(Mock(), module, "pl-1", waiter_name)
-
-    assert raised.value.values["msg"] == f"Unable to wait for EC2 VPC managed prefix list pl-1 to become {target_state}"
-
-
 FAILED_RESIZE_MESSAGE = (
     "Unable to modify maximum entries from (2) to (100). The following VPC Security Group resources do not have "
     "sufficient capacity [sg-1]."
@@ -1489,19 +1473,23 @@ def test_wait_failure_includes_the_state_message(waiter_name, state):
 
 
 @pytest.mark.parametrize(
+    ("waiter_name", "target_state"),
+    [("managed_prefix_list_ready", "ready"), ("managed_prefix_list_deleted", "deleted")],
+)
+@pytest.mark.parametrize(
     "response",
     [{}, {"Error": {"Code": "InternalError"}}, {"PrefixLists": []}, {"PrefixLists": [{}]}],
 )
-def test_wait_failure_without_a_state_message_keeps_the_plain_message(response):
+def test_wait_failure_without_a_state_message_keeps_the_plain_message(response, waiter_name, target_state):
     module = FakeModule({"wait_delay": 1, "wait_timeout": 60})
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "custom_waiter", return_value=failing_waiter(response)),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.wait_for_prefix_list_state(Mock(), module, "pl-1", "managed_prefix_list_ready")
+        plugin.wait_for_prefix_list_state(Mock(), module, "pl-1", waiter_name)
 
-    assert raised.value.values["msg"] == "Unable to wait for EC2 VPC managed prefix list pl-1 to become ready"
+    assert raised.value.values["msg"] == f"Unable to wait for EC2 VPC managed prefix list pl-1 to become {target_state}"
 
 
 @pytest.mark.parametrize(("description", "changed"), [("new", True), ("old", False)])

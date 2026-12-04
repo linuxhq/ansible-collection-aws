@@ -1,0 +1,5 @@
+---
+trivial:
+  - iam_oidc_provider, iam_oidc_provider_info - document the ``context_provider``, ``identity_center_instance_arn``
+    and ``identity_store_arn`` return values that ``GetOpenIDConnectProvider`` returns.
+  - Merge or remove duplicate unit tests and build test errors with the shared helper.

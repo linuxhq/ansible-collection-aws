@@ -131,8 +131,8 @@ def budget_configs(*timeouts, pause=5):
     return [wait_utils.custom_waiter_config(timeout, default_pause=pause) for timeout in timeouts]
 
 
-def sdk_error():
-    return ClientError({"Error": {"Code": "Failed", "Message": "no"}}, "Wait")
+def sdk_error(code="Failed", operation="Wait"):
+    return ClientError({"Error": {"Code": code, "Message": "no"}}, operation)
 
 
 def documented_returns(plugin):

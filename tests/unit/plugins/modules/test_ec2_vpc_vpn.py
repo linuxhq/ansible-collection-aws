@@ -1140,11 +1140,17 @@ def test_deleting_connection_is_never_recreated(params, connection):
     client.create_vpn_connection.assert_not_called()
 
 
-def test_ambiguous_selection_fails(params, connection):
+def test_ambiguous_filters_selection_fails(params, connection):
+    params.update(name=None, filters={"customer-gateway-id": "cgw-123"})
+    other = dict(connection, VpnConnectionId="vpn-other")
     client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [connection, connection]}
+    client.describe_vpn_connections.return_value = {"VpnConnections": [connection, other]}
     with pytest.raises(ModuleFail, match="Multiple VPN connections"):
         plugin.find_connections(client, FakeModule(params))
+
+    client.describe_vpn_connections.assert_called_once_with(
+        Filters=[{"Name": "customer-gateway-id", "Values": ["cgw-123"]}], aws_retry=True
+    )
 
 
 def test_name_lookup_prefers_a_replacement_over_its_deleting_predecessor(params, connection):

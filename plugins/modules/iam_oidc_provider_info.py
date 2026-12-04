@@ -66,8 +66,47 @@ open_id_connect_providers:
       returned: always
       type: list
       elements: str
+    context_provider:
+      description: The trusted identity propagation context provider configured for the provider.
+      returned: when returned by AWS
+      type: dict
+      contains:
+        key_definition_list:
+          description: The mappings from keys in the identity provider's assertion or token to trusted context keys.
+          returned: when returned by AWS
+          type: list
+          elements: dict
+          contains:
+            source_key:
+              description: The key in the identity provider's assertion or token to read the value from.
+              returned: always
+              type: str
+            target_key:
+              description: The trusted context key to map the source value into.
+              returned: when returned by AWS
+              type: str
+        subject_source_key:
+          description: The key in the identity provider's assertion or token that supplies the subject.
+          returned: always
+          type: str
+        subject_type_source_key:
+          description: The key in the identity provider's assertion or token that supplies the subject type.
+          returned: when returned by AWS
+          type: str
+        subject_type_value:
+          description: The static subject type, such as C(user) or C(workload).
+          returned: when returned by AWS
+          type: str
     create_date:
       description: The time the provider was created.
+      returned: when returned by AWS
+      type: str
+    identity_center_instance_arn:
+      description: The ARN of the IAM Identity Center instance associated with the provider.
+      returned: when returned by AWS
+      type: str
+    identity_store_arn:
+      description: The ARN of the identity store resolved from the associated IAM Identity Center instance.
       returned: when returned by AWS
       type: str
     open_id_connect_provider_arn:
