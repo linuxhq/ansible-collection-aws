@@ -258,7 +258,7 @@ def run_wait(kind, state, found, monotonic, changed=False):
 
 @pytest.mark.parametrize("kind", sorted(WAITS))
 def test_present_wait_stops_at_the_deleted_status(kind):
-    resource_id, noun, result_key, deleted_status, _ = WAITS[kind]
+    resource_id, noun, result_key, deleted_status = WAITS[kind][:4]
     with pytest.raises(ModuleFail) as raised:
         run_wait(kind, "present", [{"Status": deleted_status}], [0, 1])
 
@@ -272,7 +272,7 @@ def test_present_wait_stops_at_the_deleted_status(kind):
 @pytest.mark.parametrize("changed", [False, True])
 @pytest.mark.parametrize("kind", sorted(WAITS))
 def test_present_wait_fails_when_a_seen_resource_disappears(kind, changed):
-    resource_id, noun, _, _, missing_verb = WAITS[kind]
+    resource_id, noun, missing_verb = WAITS[kind][0], WAITS[kind][1], WAITS[kind][4]
     with pytest.raises(ModuleFail) as raised:
         run_wait(kind, "present", [{"Status": "CREATING"}, None], [0, 1, 1, 1], changed=changed)
 
@@ -304,7 +304,7 @@ def test_absent_wait_accepts_a_missing_resource(kind):
 @pytest.mark.parametrize("changed", [False, True])
 @pytest.mark.parametrize("kind", sorted(WAITS))
 def test_wait_timeout_reports_whether_anything_changed(kind, changed):
-    resource_id, noun, _, _, _ = WAITS[kind]
+    resource_id, noun = WAITS[kind][:2]
     with pytest.raises(ModuleFail) as raised:
         run_wait(kind, "present", [{"Status": "CREATING"}], [0, 0, 0, 11], changed=changed)
 
