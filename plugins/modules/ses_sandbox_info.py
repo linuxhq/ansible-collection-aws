@@ -40,6 +40,15 @@ account:
       description: Whether dedicated IP address warm-up is enabled for the account.
       returned: when available
       type: bool
+    delivery_attributes:
+      description: The delivery attributes of the account in the current Region.
+      returned: when available
+      type: dict
+      contains:
+        shared_pool_delivery_mode:
+          description: The delivery mode for email sent from shared IP addresses, V(GLOBAL) or V(REGIONAL).
+          returned: when available
+          type: str
     details:
       description: The submitted SES account details.
       returned: when available

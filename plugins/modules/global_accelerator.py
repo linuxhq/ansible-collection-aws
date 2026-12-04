@@ -577,7 +577,7 @@ accelerator:
           contains:
             endpoint_descriptions:
               description: The endpoints in the endpoint group.
-              returned: when returned by AWS
+              returned: always
               type: list
               elements: dict
               contains:

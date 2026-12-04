@@ -276,7 +276,7 @@ options:
         description: The permitted phase 1 Diffie-Hellman groups. Order is ignored.
         type: list
         elements: int
-        choices: [2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+        choices: [2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 35]
       phase1_encryption_algorithms:
         description: The permitted phase 1 encryption algorithms. Order is ignored.
         type: list
@@ -300,7 +300,7 @@ options:
         description: The permitted phase 2 Diffie-Hellman groups. Order is ignored.
         type: list
         elements: int
-        choices: [2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
+        choices: [2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 35, 36, 37]
       phase2_encryption_algorithms:
         description: The permitted phase 2 encryption algorithms. Order is ignored.
         type: list
@@ -894,8 +894,8 @@ from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
 from ansible_collections.amazon.aws.plugins.module_utils.tagging import (
-    ansible_dict_to_boto3_tag_list,
     boto3_tag_list_to_ansible_dict,
+    boto3_tag_specifications,
     compare_aws_tags,
 )
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import scrub_none_parameters
@@ -996,15 +996,18 @@ TUNNEL_CHOICES = {
     "phase2_encryption_algorithms": ["AES128", "AES256", "AES128-GCM-16", "AES256-GCM-16"],
     "phase1_integrity_algorithms": ["SHA1", "SHA2-256", "SHA2-384", "SHA2-512"],
     "phase2_integrity_algorithms": ["SHA1", "SHA2-256", "SHA2-384", "SHA2-512"],
-    "phase1_dh_group_numbers": [2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
-    "phase2_dh_group_numbers": [2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24],
+    "phase1_dh_group_numbers": [2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 35],
+    "phase2_dh_group_numbers": [2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 35, 36, 37],
 }
 
-# EC2 omits a tunnel option that was never set; a list option's AWS default permits every choice. Live, EC2 returns
-# every value once set, even one equal to its default. DPDTimeoutSeconds has no entry: the EC2 API documents both 30
-# and 40 as its default, so a supplied value is sent once to a tunnel where it was never set.
+# EC2 omits a tunnel option that was never set; a list option's AWS default permits every choice. The DH defaults keep
+# their earlier groups, without 35-37, so a full list that matched an unset tunnel still does. Live, EC2 returns every
+# value once set, even one equal to its default. DPDTimeoutSeconds has no entry: the EC2 API documents both 30 and 40
+# as its default, so a supplied value is sent once to a tunnel where it was never set.
 TUNNEL_DEFAULTS = {
     **{TUNNEL_FIELDS[name]: set(choices) for name, choices in TUNNEL_CHOICES.items()},
+    "Phase1DHGroupNumbers": {2, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24},
+    "Phase2DHGroupNumbers": {2, 5, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24},
     "Phase1LifetimeSeconds": 28800,
     "Phase2LifetimeSeconds": 3600,
     "RekeyMarginTimeSeconds": 270,
@@ -1639,7 +1642,7 @@ def create_connection(client, module):
             "VpnConcentratorId": module.params["vpn_concentrator_id"],
             "PreSharedKeyStorage": module.params["pre_shared_key_storage"],
             "Options": options,
-            "TagSpecifications": [{"ResourceType": "vpn-connection", "Tags": ansible_dict_to_boto3_tag_list(tags)}],
+            "TagSpecifications": boto3_tag_specifications(tags, types="vpn-connection"),
         }
     )
 

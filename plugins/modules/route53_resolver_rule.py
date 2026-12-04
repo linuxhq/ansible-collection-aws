@@ -493,12 +493,16 @@ def ensure_present(client, module, deadline=None):
     desired = comparable_rule(request)
 
     rule = get_resolver_rule_by_name(client, module)
-    if rule is not None and rule.get("Status") == "DELETING":
-        if module.check_mode:
-            rule = None
+    if rule is not None:
+        if rule.get("Status") == "DELETING":
+            if module.check_mode:
+                rule = None
+            else:
+                wait_for_resolver_rule_status(client, module, rule["Id"], "deleted", deadline=deadline)
+                return ensure_present(client, module, deadline=deadline)
         else:
-            wait_for_resolver_rule_status(client, module, rule["Id"], "deleted", deadline=deadline)
-            return ensure_present(client, module, deadline=deadline)
+            # ListResolverRules returns the full rule, so only the tags need another call.
+            rule = resolver_resource_with_tags(client, module, rule, "rule")
 
     # Updates do not change tags, so later reads reuse these.
     current_tags = (rule or {}).get("Tags", [])
@@ -805,14 +809,7 @@ def get_resolver_rule_by_name(client, module):
         rule_ids = sorted(rule["Id"] for rule in rules)
         module.fail_json(msg=f"Multiple AWS Route53 Resolver rules are named {name}: {', '.join(rule_ids)}")
 
-    if not rules:
-        return None
-
-    if module.params["state"] == "absent":
-        return rules[0]
-
-    # ListResolverRules returns the full rule, so only the tags need another call.
-    return resolver_resource_with_tags(client, module, rules[0], "rule")
+    return rules[0] if rules else None
 
 
 def main():

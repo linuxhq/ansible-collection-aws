@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from unittest.mock import Mock, call, patch
+from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 from botocore.session import get_session
@@ -386,57 +386,38 @@ def test_check_mode_projects_deduplicated_request_without_client_token():
     client.request_phone_number.assert_not_called()
 
 
-def test_deleted_number_stops_activation_wait():
-    module = FakeModule(
-        {
-            "state": "present",
-            "tags": None,
-            "wait_delay": 1,
-            "wait_timeout": 10,
-        }
-    )
+def test_phone_number_wait_passes_the_phone_number_arguments():
+    client = Mock()
+    module = FakeModule({"state": "absent"})
+    number = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
     with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value={"PhoneNumberId": "phone-1", "Status": "DELETED"},
-        ),
-        pytest.raises(ModuleFail) as raised,
+        patch.object(plugin, "get_phone_number", return_value=number) as get_phone_number,
+        patch.object(plugin, "wait_for_active", side_effect=lambda module, lookup, *args, **kwargs: lookup()) as wait,
     ):
-        plugin.wait_for_phone_number_active(Mock(), module, "phone-1")
+        assert plugin.wait_for_phone_number_active(client, module, "phone-1", changed=True) == number
 
-    assert raised.value.values["status"] == "DELETED"
+    wait.assert_called_once_with(
+        module, ANY, "phone-1", "phone number", "phone_number", "DELETED", "released", changed=True
+    )
+    get_phone_number.assert_called_once_with(client, module, "phone-1", changed=True)
 
 
 @pytest.mark.parametrize("changed", [False, True])
-def test_present_activation_wait_fails_when_a_seen_number_disappears(changed):
+def test_present_activation_wait_adds_the_listed_tags_to_an_active_number(changed):
+    client = Mock()
     module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
+    active = {"PhoneNumberArn": "arn:phone-1", "PhoneNumberId": "phone-1", "Status": "ACTIVE"}
     with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(pinpoint_sms_voice.time, "sleep") as sleep,
-        patch.object(plugin, "get_phone_number", side_effect=[{"PhoneNumberId": "phone-1", "Status": "PENDING"}, None]),
-        pytest.raises(ModuleFail) as raised,
+        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
+        patch.object(plugin, "get_phone_number", return_value=active),
+        patch.object(plugin, "phone_number_tags", return_value={"Name": "primary"}) as phone_number_tags,
     ):
-        plugin.wait_for_phone_number_active(Mock(), module, "phone-1", changed=changed)
+        result = plugin.wait_for_phone_number_active(client, module, "phone-1", changed=changed)
 
-    assert raised.value.values["changed"] is changed
-    assert raised.value.values["msg"] == (
-        "AWS End User Messaging SMS phone number phone-1 was released while waiting for it to become active"
-    )
-    sleep.assert_called_once()
-
-
-def test_present_activation_wait_polls_until_a_new_number_is_visible():
-    module = FakeModule({"state": "present", "tags": None, "wait_delay": 1, "wait_timeout": 10})
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1, 1, 1]),
-        patch.object(pinpoint_sms_voice.time, "sleep"),
-        patch.object(plugin, "get_phone_number", side_effect=[None, {"PhoneNumberId": "phone-1", "Status": "ACTIVE"}]),
-    ):
-        result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1", tags=[])
-
-    assert result["Status"] == "ACTIVE"
+    assert result == dict(active, Tags=[{"Key": "Name", "Value": "primary"}])
+    assert "Tags" not in active
+    phone_number_tags.assert_called_once_with(client, module, ANY, changed=changed)
+    assert phone_number_tags.call_args.args[2]["PhoneNumberArn"] == "arn:phone-1"
 
 
 def test_absent_activation_wait_does_not_fetch_tags():
@@ -464,43 +445,6 @@ def test_absent_activation_wait_does_not_fetch_tags():
         plugin.wait_for_phone_number_active(client, module, "phone-1")
 
     client.list_tags_for_resource.assert_not_called()
-
-
-def test_absent_activation_wait_accepts_external_deletion():
-    module = FakeModule(
-        {
-            "state": "absent",
-            "tags": None,
-            "wait_delay": 1,
-            "wait_timeout": 10,
-        }
-    )
-    deleted = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(plugin, "get_phone_number", return_value=deleted),
-    ):
-        result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1")
-
-    assert result == deleted
-
-
-def test_absent_activation_wait_accepts_disappearing_number():
-    module = FakeModule(
-        {
-            "state": "absent",
-            "tags": None,
-            "wait_delay": 1,
-            "wait_timeout": 10,
-        }
-    )
-    with (
-        patch.object(pinpoint_sms_voice.time, "monotonic", side_effect=[0, 1]),
-        patch.object(plugin, "get_phone_number", return_value=None),
-    ):
-        result = plugin.wait_for_phone_number_active(Mock(), module, "phone-1")
-
-    assert result == {}
 
 
 @pytest.mark.parametrize("changed", [False, True])

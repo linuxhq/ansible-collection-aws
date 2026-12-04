@@ -145,7 +145,7 @@ def identity_matches(origination, identities):
 
     Phone number IDs and ARNs match exactly. Live: AWS treats sender IDs without letter case; it describes a sender ID
     requested as AuP2Mix in uppercase, puts AUP2MIX in its ARN, and lists the ID in a pool in the case it was associated
-    with. So a sender ID and its ARN match without letter case, as pinpoint_sms_voice_sender_id compares them.
+    with. So a sender ID and its ARN match without letter case, as DescribeSenderIds finds them.
     """
     keys = ("OriginationIdentity", "OriginationIdentityArn")
     if is_phone_number_identity(origination):
