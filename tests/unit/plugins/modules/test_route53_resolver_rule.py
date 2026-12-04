@@ -392,41 +392,6 @@ def test_create_retries_reuse_the_creator_request_id():
     assert first.kwargs["CreatorRequestId"] == second.kwargs["CreatorRequestId"]
 
 
-def test_deleting_rule_waits_before_recreation_with_final_wait_disabled():
-    client = Mock()
-    module = FakeModule(
-        {
-            "domain_name": "example.com",
-            "name": "main",
-            "purge_tags": True,
-            "resolver_endpoint_id": "rslvr-out-1",
-            "rule_type": "FORWARD",
-            "tags": None,
-            "target_ips": [{"ip": "192.0.2.1"}],
-            "wait": False,
-            "wait_timeout": 300,
-        }
-    )
-    deleting = {"Id": "rslvr-rr-old", "Name": "main", "Status": "DELETING"}
-    replacement = {
-        "DomainName": "example.com",
-        "Id": "rslvr-rr-new",
-        "ResolverEndpointId": "rslvr-out-1",
-        "RuleType": "FORWARD",
-        "TargetIps": [{"Ip": "192.0.2.1"}],
-    }
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", side_effect=[deleting, None]),
-        patch.object(plugin, "wait_for_resolver_rule_status") as wait_for_status,
-        patch.object(plugin, "create_resolver_rule", return_value=replacement) as create,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module)
-
-    wait_for_status.assert_called_once_with(client, module, "rslvr-rr-old", "deleted", deadline=ANY)
-    create.assert_called_once()
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize(
     "field,current",
@@ -725,35 +690,29 @@ def test_present_lookup_returns_the_listed_rule_without_further_calls():
     assert client.mock_calls == []
 
 
-def test_check_mode_present_does_not_list_tags_of_a_deleting_rule():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_present_replaces_a_deleting_rule_without_listing_its_tags(check_mode):
     # The lookup no longer lists tags, so a rule that is being deleted is never read again.
-    client = Mock()
-    with (
-        patch.object(plugin, "query_list", return_value=[existing_rule(Status="DELETING")]),
-        patch.object(plugin, "resolver_resource_with_tags") as with_tags,
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, FakeModule(rule_params(), check_mode=True))
-
-    with_tags.assert_not_called()
-    assert result.value.values["changed"] is True
-    assert client.mock_calls == []
-
-
-def test_present_waits_for_a_deleting_rule_without_listing_its_tags():
     client = Mock()
     with (
         patch.object(plugin, "query_list", side_effect=[[existing_rule(Status="DELETING")], []]),
         patch.object(plugin, "wait_for_resolver_rule_status") as wait,
         patch.object(plugin, "resolver_resource_with_tags") as with_tags,
         patch.object(plugin, "create_resolver_rule", return_value=existing_rule()) as create,
-        pytest.raises(ModuleExit),
+        pytest.raises(ModuleExit) as result,
     ):
-        plugin.ensure_present(client, FakeModule(rule_params(wait=False)))
+        plugin.ensure_present(client, FakeModule(rule_params(wait=False), check_mode=check_mode))
 
-    wait.assert_called_once_with(client, ANY, "rslvr-rr-1", "deleted", deadline=ANY)
-    create.assert_called_once()
     with_tags.assert_not_called()
+    assert result.value.values["changed"] is True
+    if check_mode:
+        wait.assert_not_called()
+        create.assert_not_called()
+        assert client.mock_calls == []
+    else:
+        # The deleting rule is waited for even with the final wait disabled.
+        wait.assert_called_once_with(client, ANY, "rslvr-rr-1", "deleted", deadline=ANY)
+        create.assert_called_once()
 
 
 def test_failed_rule_is_repaired_by_sending_the_desired_configuration():

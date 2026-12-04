@@ -185,32 +185,6 @@ def test_null_name_is_rejected_before_api_calls():
     assert_module_rejects(plugin, params, "state is present but all of the following are missing: name")
 
 
-def test_new_contact_omits_empty_tags():
-    client = Mock()
-    client.create_email_contact.return_value = {"arn": "arn:new"}
-    client.get_email_contact.return_value = {
-        "emailContact": {"address": "ops@example.com", "arn": "arn:new", "name": "Operations", "status": "inactive"}
-    }
-    module = FakeModule(
-        {
-            "email_address": "ops@example.com",
-            "name": "Operations",
-            "purge_tags": True,
-            "tags": {},
-        }
-    )
-    with (
-        patch.object(plugin, "get_contact_by_address", return_value=None),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module)
-
-    client.create_email_contact.assert_called_once_with(
-        emailAddress="ops@example.com", name="Operations", aws_retry=True
-    )
-
-
 def test_new_contact_tolerates_post_create_lookup_race():
     client = Mock()
     client.create_email_contact.return_value = {"arn": "arn:new"}

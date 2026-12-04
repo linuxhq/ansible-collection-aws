@@ -407,6 +407,11 @@ def test_tag_limit_counts_existing_tags():
             ["TRANSACTIONAL", "PROMOTIONAL"],
             "from TRANSACTIONAL to PROMOTIONAL, TRANSACTIONAL",
         ),
+        (
+            ["Transactional"],
+            ["PROMOTIONAL"],
+            "from TRANSACTIONAL to PROMOTIONAL",
+        ),
     ],
 )
 def test_message_type_mismatch_fails_without_changes(check_mode, existing, requested, message):
@@ -485,14 +490,6 @@ def test_release_returns_message_types_in_the_release_response_case(check_mode):
 
     assert result.values["changed"] is True
     assert result.values["sender_id"]["message_types"] == ["TRANSACTIONAL"]
-
-
-def test_title_case_message_type_mismatch_fails():
-    module = FakeModule(params(message_types=["PROMOTIONAL"]), client=model_mock_client("pinpoint-sms-voice-v2"))
-    result, _require, _paginate = run(module, describe=described(MessageTypes=["Transactional"]))
-
-    assert isinstance(result, ModuleFail)
-    assert "from TRANSACTIONAL to PROMOTIONAL" in result.values["msg"]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

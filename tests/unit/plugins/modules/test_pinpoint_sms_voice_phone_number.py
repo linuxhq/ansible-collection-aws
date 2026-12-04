@@ -570,11 +570,15 @@ def test_absent_removes_pool_and_deletion_protection_before_release():
     assert raised.value.values["changed"]
 
 
-def test_absent_disassociates_with_the_phone_number_country():
+def test_absent_disassociates_with_the_phone_number_country_before_release():
     """Older botocore models require IsoCountryCode, so the number's own country is sent and gated."""
     client = Mock()
     client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
+    events = Mock()
+    events.attach_mock(client.disassociate_origination_identity, "disassociate")
+    events.attach_mock(client.release_phone_number, "release")
+    events.wait.return_value = existing_number(DeletionProtectionEnabled=False)
     with (
         patch.object(
             plugin,
@@ -583,9 +587,9 @@ def test_absent_disassociates_with_the_phone_number_country():
                 DeletionProtectionEnabled=False, PhoneNumberArn="arn:phone-1", PoolId="pool-1"
             ),
         ),
-        patch.object(
-            plugin, "wait_for_phone_number_active", return_value=existing_number(DeletionProtectionEnabled=False)
-        ),
+        patch.object(plugin, "wait_for_phone_number_active", events.wait),
+        # A real run leaves the last phone number check to AWS, so the pool is not listed.
+        patch.object(pinpoint_sms_voice, "paginated_query_with_retries") as query,
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -603,6 +607,10 @@ def test_absent_disassociates_with_the_phone_number_country():
         aws_retry=True,
     )
     client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
+    # The number is released only after the disassociation is waited for.
+    assert [name for name, args, kwargs in events.mock_calls] == ["disassociate", "wait", "release"]
+    client.update_phone_number.assert_not_called()
+    query.assert_not_called()
     assert raised.value.values["changed"] is True
 
 
@@ -871,34 +879,6 @@ def test_registration_arn_mismatch_requests_a_number_with_the_given_value():
     assert result.value.values["changed"] is True
     client.request_phone_number.assert_called_once()
     assert client.request_phone_number.call_args.kwargs["RegistrationId"] == REGISTRATION_ARN
-
-
-def test_absent_waits_for_disassociation_before_release():
-    client = Mock()
-    client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
-    events = Mock()
-    events.attach_mock(client.disassociate_origination_identity, "disassociate")
-    events.attach_mock(client.release_phone_number, "release")
-    events.wait.return_value = existing_number(DeletionProtectionEnabled=False)
-
-    with (
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value=existing_number(
-                DeletionProtectionEnabled=False, PhoneNumberArn="arn:phone-1", PoolId="pool-1"
-            ),
-        ),
-        patch.object(plugin, "wait_for_phone_number_active", events.wait),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert [name for name, args, kwargs in events.mock_calls] == ["disassociate", "wait", "release"]
-    client.update_phone_number.assert_not_called()
-    assert raised.value.values["changed"]
 
 
 def test_absent_stops_when_number_disappears_after_disassociation():
@@ -1439,33 +1419,6 @@ def test_absent_check_mode_releases_a_number_that_is_not_the_last_in_its_pool(li
     client.release_phone_number.assert_not_called()
     # The pool is not described, because the number is not its last origination identity.
     assert [entry.args[1] for entry in query.call_args_list] == ["list_pool_origination_identities"]
-
-
-def test_absent_real_run_leaves_the_last_phone_number_check_to_aws():
-    client = Mock()
-    client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
-    with (
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value=existing_number(
-                DeletionProtectionEnabled=False, PhoneNumberArn="arn:phone-1", PoolId="pool-1"
-            ),
-        ),
-        patch.object(
-            plugin, "wait_for_phone_number_active", return_value=existing_number(DeletionProtectionEnabled=False)
-        ),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries") as query,
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is True
-    query.assert_not_called()
-    client.disassociate_origination_identity.assert_called_once()
-    client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
 
 
 @pytest.mark.parametrize(

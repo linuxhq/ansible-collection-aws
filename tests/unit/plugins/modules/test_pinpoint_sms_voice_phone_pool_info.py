@@ -24,31 +24,10 @@ def test_documented_returns_cover_the_sdk_shape():
     assert_documents_shape(documented_returns(plugin)["pools"]["contains"], "pinpoint-sms-voice-v2", "PoolInformation")
 
 
-def test_ids_do_not_send_the_implicit_owner():
-    module = FakeModule(
-        {
-            "filters": None,
-            "max_results": None,
-            "owner": None,
-            "pool_ids": ["pool-1"],
-        }
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value={"Pools": []}) as query,
-        patch.object(plugin, "query_list") as query_list,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert query.call_args.kwargs == {"PoolIds": ["pool-1"]}
-    query_list.assert_not_called()
-
-
 @pytest.mark.parametrize(
     ("ids", "expected"),
     [
+        (["pool-1"], ["pool-1"]),
         (
             ["pool-1", "arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1", "pool-2"],
             ["arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1", "pool-2"],
@@ -65,10 +44,13 @@ def test_ids_and_arns_of_one_resource_are_described_once(ids, expected):
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
         patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value={"Pools": []}) as query,
+        patch.object(plugin, "query_list") as query_list,
         pytest.raises(ModuleExit),
     ):
         plugin.main()
 
+    # IDs do not send the implicit owner.
+    query_list.assert_not_called()
     assert [query_call.kwargs for query_call in query.call_args_list] == [
         {"PoolIds": [identifier]} for identifier in expected
     ]

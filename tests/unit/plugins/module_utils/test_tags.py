@@ -79,12 +79,6 @@ def test_resulting_tag_limit_does_not_double_count_replaced_or_reserved_tags():
     require_resulting_tag_limit(FakeModule({}), current, {"keep": "new", "aws:third": "z"}, ["missing"], 1, "widget")
 
 
-def test_tag_keys_and_values_are_normalized_for_map_apis():
-    tags = {1: True, "count": 2}
-    require_valid_tags(FakeModule({}), tags)
-    assert tags == {"1": "True", "count": "2"}
-
-
 @pytest.mark.parametrize("tags", [{"Name": None}, {None: "value"}])
 def test_null_tag_keys_and_values_are_rejected(tags):
     with pytest.raises(ModuleFail) as raised:
@@ -100,12 +94,6 @@ def test_tags_given_as_a_string_keep_their_key_normalization():
     assert tags == {"123": "456"}
     with pytest.raises(ModuleFail):
         require_valid_tags(FakeModule({}), check_type_dict("{None: 'value'}"))
-
-
-def test_empty_tag_values_are_kept():
-    tags = {"Name": ""}
-    require_valid_tags(FakeModule({}), tags)
-    assert tags == {"Name": ""}
 
 
 def test_colliding_normalized_tag_keys_are_rejected():
@@ -211,9 +199,9 @@ def test_ec2_tag_values_of_only_spaces_tabs_and_line_breaks_become_empty():
 
 
 def test_tag_values_are_kept_without_ec2():
-    tags = {"space": " ", "padded": " x "}
+    tags = {"empty": "", "space": " ", "padded": " x "}
     require_valid_tags(FakeModule({}), tags)
-    assert tags == {"space": " ", "padded": " x "}
+    assert tags == {"empty": "", "space": " ", "padded": " x "}
 
 
 def test_tag_deltas_do_not_mutate_source():

@@ -140,24 +140,9 @@ def test_present_rejects_non_https_url():
     )
 
 
-def test_present_rejects_url_without_host():
-    for url in ("https://", "https:///path"):
-        assert_module_rejects(
-            plugin,
-            {
-                "client_id_list": ["client"],
-                "state": "present",
-                "tags": None,
-                "thumbprint_list": ["a" * 40],
-                "url": url,
-            },
-            "url must identify an OIDC provider host",
-        )
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("url", ["https:// ", "https://\t", "https:// /id"])
-def test_present_rejects_whitespace_only_host_before_aws_calls(check_mode, url):
+@pytest.mark.parametrize("url", ["https://", "https:///path", "https:// ", "https://\t", "https:// /id"])
+def test_present_rejects_url_without_host_before_aws_calls(check_mode, url):
     # IAM rejects these URLs on create (InvalidInput or ValidationError), so check mode must not predict a provider.
     module = FakeModule(
         oidc_params(client_id_list=["client"], state="present", thumbprint_list=["a" * 40], url=url),

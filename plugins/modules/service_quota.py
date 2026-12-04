@@ -15,7 +15,8 @@ description:
   - Fails when the quota has neither an applied value nor an AWS default
     value.
   - Fails before requesting an increase for a quota that is not adjustable.
-  - Warns when an open or pending request asks for less than O(value).
+  - Warns when O(value) is above the current quota and an open or pending
+    request asks for less than O(value).
 author:
   - Taylor Kimball (@tkimball83)
 options:

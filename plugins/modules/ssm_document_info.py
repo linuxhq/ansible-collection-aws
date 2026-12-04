@@ -427,8 +427,8 @@ def main():
         document_tags = []
         for document in document_identifiers:
             # ListDocuments returns each document's format, so documents that cannot be served are skipped.
-            if format_available(document.get("DocumentFormat"), document_format):
-                document_tags.append((document["Name"], document.get("Tags", [])))
+            if format_available(document["DocumentFormat"], document_format):
+                document_tags.append((document["Name"], document["Tags"]))
 
     documents = []
     for document_name, tags in document_tags:

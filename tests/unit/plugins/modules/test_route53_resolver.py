@@ -1635,9 +1635,7 @@ def test_waited_repair_of_an_action_needed_endpoint_predicts_operational(ip_addr
 
     results = {}
     for check_mode in (False, True):
-        client = Mock()
-        client.associate_resolver_endpoint_ip_address.return_value = {"ResolverEndpoint": in_flight_endpoint()}
-        client.disassociate_resolver_endpoint_ip_address.return_value = {"ResolverEndpoint": in_flight_endpoint()}
+        client = ip_change_client()
         with (
             patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint_with_failed_address()),
             patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),

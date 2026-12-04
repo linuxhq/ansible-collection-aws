@@ -380,34 +380,13 @@ def test_present_rejects_empty_origination_identity_before_any_aws_call(originat
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("iso_country_code", ["us", "USA"])
-def test_absent_with_a_country_code_no_association_has_reports_no_change(iso_country_code, check_mode):
+@pytest.mark.parametrize(
+    "overrides", [{"iso_country_code": "us"}, {"iso_country_code": "USA"}, {"origination_identity": ""}]
+)
+def test_absent_that_matches_no_association_reports_no_change(overrides, check_mode):
     # Only a listed association's country can match, so another value leaves the real run with nothing to do.
     client = Mock()
-    module = FakeModule(
-        associate_params(iso_country_code=iso_country_code, state="absent"), check_mode=check_mode, client=client
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            return_value={"OriginationIdentities": [PHONE_1, PHONE_2]},
-        ),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["changed"] is False
-    assert raised.value.values["association"] == {}
-    client.disassociate_origination_identity.assert_not_called()
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_with_empty_origination_identity_still_reports_no_association(check_mode):
-    client = Mock()
-    module = FakeModule(associate_params(origination_identity="", state="absent"), check_mode=check_mode, client=client)
+    module = FakeModule(associate_params(state="absent", **overrides), check_mode=check_mode, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
@@ -629,37 +608,26 @@ def test_absent_disassociates_sender_id_beside_last_phone_number():
     client.disassociate_origination_identity.assert_called_once()
 
 
-def test_absent_maps_last_phone_number_conflict_to_clear_failure():
+@pytest.mark.parametrize(
+    ("origination_identity", "associations", "phone_number"),
+    [("phone-1", [PHONE_1, PHONE_2], True), ("sender-1", [SENDER_1, SENDER_2], False)],
+)
+def test_absent_maps_last_identity_conflict_to_clear_failure(origination_identity, associations, phone_number):
     client = Mock()
     client.disassociate_origination_identity.side_effect = pinpoint_sms_voice.ClientError(
         {"Error": {"Code": "ConflictException", "Message": "conflict"}, "Reason": "LAST_PHONE_NUMBER"},
         "DisassociateOriginationIdentity",
     )
     with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, PHONE_2])),
+        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, associations)),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.ensure_absent(client, absent_params())
+        plugin.ensure_absent(client, absent_params(origination_identity))
 
     assert raised.value.values["changed"] is False
-    assert raised.value.values["msg"] == plugin.last_phone_number_message("phone-1", "pool-1")
-
-
-def test_absent_maps_last_identity_conflict_for_sender_id_to_neutral_failure():
-    client = Mock()
-    client.disassociate_origination_identity.side_effect = pinpoint_sms_voice.ClientError(
-        {"Error": {"Code": "ConflictException", "Message": "conflict"}, "Reason": "LAST_PHONE_NUMBER"},
-        "DisassociateOriginationIdentity",
-    )
-    with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [SENDER_1, SENDER_2])),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_absent(client, absent_params("sender-1"))
-
-    assert raised.value.values["changed"] is False
-    assert raised.value.values["msg"] == plugin.last_phone_number_message("sender-1", "pool-1", False)
-    assert "Phone number" not in raised.value.values["msg"]
+    assert raised.value.values["msg"] == plugin.last_phone_number_message(origination_identity, "pool-1", phone_number)
+    # A sender ID is not named as a phone number.
+    assert ("Phone number" in raised.value.values["msg"]) is phone_number
 
 
 def test_absent_reports_other_disassociate_conflicts_from_aws():
