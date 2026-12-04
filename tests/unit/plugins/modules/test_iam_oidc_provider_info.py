@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.plugins.modules import iam_oidc_provider_in
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -132,3 +134,14 @@ def test_listed_provider_deleted_before_it_is_read_is_omitted():
             {"open_id_connect_provider_arn": "arn:aws:iam::1:oidc-provider/kept.example.com", "url": "kept.example.com"}
         ],
     }
+
+
+def test_return_documents_every_get_provider_field():
+    contains = documented_returns(plugin)["open_id_connect_providers"]["contains"]
+    assert_documents_shape(contains, "iam", "GetOpenIDConnectProviderResponse")
+    # assert_documents_shape does not descend into list elements.
+    assert_documents_shape(
+        contains["context_provider"]["contains"]["key_definition_list"]["contains"],
+        "iam",
+        "ContextProviderKeyDefinition",
+    )

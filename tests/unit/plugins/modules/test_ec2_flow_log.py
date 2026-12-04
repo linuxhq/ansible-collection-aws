@@ -2,7 +2,6 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
-from botocore.exceptions import ClientError
 from botocore.loaders import Loader
 
 from ansible_collections.linuxhq.aws.plugins.modules import ec2_flow_log as plugin
@@ -1175,16 +1174,9 @@ def test_describe_after_create_batches_flow_log_ids():
     assert raised.value.values["flow_log_ids"] == [f"fl-{rid}" for rid in resource_ids]
 
 
-def not_found_error():
-    return ClientError(
-        {"Error": {"Code": "InvalidFlowLogId.NotFound", "Message": "not found"}},
-        "DeleteFlowLogs",
-    )
-
-
 def test_delete_skips_flow_logs_already_gone_when_ec2_rejects_the_request():
     client = Mock()
-    client.delete_flow_logs.side_effect = [not_found_error(), {}]
+    client.delete_flow_logs.side_effect = [sdk_error("InvalidFlowLogId.NotFound", "DeleteFlowLogs"), {}]
     with (
         patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "query_list", return_value=[{"FlowLogId": "fl-live"}]) as query,
@@ -1201,7 +1193,7 @@ def test_delete_skips_flow_logs_already_gone_when_ec2_rejects_the_request():
 
 def test_absent_reports_unchanged_when_every_flow_log_is_already_gone():
     client = Mock()
-    client.delete_flow_logs.side_effect = not_found_error()
+    client.delete_flow_logs.side_effect = sdk_error("InvalidFlowLogId.NotFound", "DeleteFlowLogs")
     params = dict(dict.fromkeys(plugin.ABSENT_MATCH_FIELDS), name="main")
     params.update({"destination_options": None, "resource_ids": ["vpc-1"]})
     with (
@@ -1227,7 +1219,7 @@ def test_failed_retry_after_not_found_reports_earlier_deletes_as_changed():
     client = Mock()
     client.delete_flow_logs.side_effect = [
         {},
-        not_found_error(),
+        sdk_error("InvalidFlowLogId.NotFound", "DeleteFlowLogs"),
         sdk_error(),
     ]
     with (

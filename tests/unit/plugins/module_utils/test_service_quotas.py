@@ -3,7 +3,6 @@
 from unittest.mock import Mock
 
 import pytest
-from botocore.exceptions import ClientError
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.service_quotas import (
     get_quota,
@@ -13,11 +12,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.service_quotas import 
     quota_parameters,
     quota_to_ansible_dict,
 )
-from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import FakeModule, ModuleFail
-
-
-def error(code, operation):
-    return ClientError({"Error": {"Code": code, "Message": "error"}}, operation)
+from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import FakeModule, ModuleFail, sdk_error
 
 
 @pytest.mark.parametrize(
@@ -65,7 +60,7 @@ def test_get_quota_returns_the_applied_quota():
 
 def test_get_quota_falls_back_to_the_default_quota():
     client = Mock()
-    client.get_service_quota.side_effect = error("NoSuchResourceException", "GetServiceQuota")
+    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
     client.get_aws_default_service_quota.return_value = {"Quota": {"Value": 10.0}}
 
     assert get_quota(client, FakeModule({}), "ec2", "L-1") == {"Value": 10.0}
@@ -75,8 +70,8 @@ def test_get_quota_falls_back_to_the_default_quota():
 @pytest.mark.parametrize("context_id", [None, "arn:context"])
 def test_get_quota_returns_none_when_the_default_quota_is_missing(context_id):
     client = Mock()
-    client.get_service_quota.side_effect = error("NoSuchResourceException", "GetServiceQuota")
-    client.get_aws_default_service_quota.side_effect = error("NoSuchResourceException", "GetAWSDefaultServiceQuota")
+    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
+    client.get_aws_default_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetAWSDefaultServiceQuota")
 
     assert get_quota(client, FakeModule({}), "ec2", "L-1", context_id) is None
 
@@ -92,7 +87,7 @@ RESOURCE_SCOPE_QUOTA = {
 def test_get_quota_falls_back_to_the_resource_scope_quota_for_a_context():
     client = Mock()
     client.get_service_quota.side_effect = [
-        error("NoSuchResourceException", "GetServiceQuota"),
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
         {"Quota": RESOURCE_SCOPE_QUOTA},
     ]
 
@@ -107,7 +102,7 @@ def test_get_quota_falls_back_to_the_resource_scope_quota_for_a_context():
 def test_get_quota_falls_back_to_the_default_quota_for_a_context():
     default = {"Value": 20.0, "QuotaContext": {"ContextScope": "RESOURCE", "ContextScopeType": "AWS::IAM::Role"}}
     client = Mock()
-    client.get_service_quota.side_effect = error("NoSuchResourceException", "GetServiceQuota")
+    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
     client.get_aws_default_service_quota.return_value = {"Quota": default}
 
     assert get_quota(client, FakeModule({}), "ec2", "L-1", "arn:context") == default
@@ -118,7 +113,10 @@ def test_get_quota_falls_back_to_the_default_quota_for_a_context():
 def test_get_quota_rejects_an_invalid_context_fallback():
     client = Mock()
     fallback = {"Value": 5.0, "QuotaContext": {"ContextScope": "ACCOUNT"}}
-    client.get_service_quota.side_effect = [error("NoSuchResourceException", "GetServiceQuota"), {"Quota": fallback}]
+    client.get_service_quota.side_effect = [
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
+        {"Quota": fallback},
+    ]
 
     with pytest.raises(ModuleFail) as raised:
         get_quota(client, FakeModule({}), "ec2", "L-1", "arn:context")
@@ -129,8 +127,8 @@ def test_get_quota_rejects_an_invalid_context_fallback():
 def test_get_quota_reports_context_fallback_failures():
     client = Mock()
     client.get_service_quota.side_effect = [
-        error("NoSuchResourceException", "GetServiceQuota"),
-        error("AccessDeniedException", "GetServiceQuota"),
+        sdk_error("NoSuchResourceException", "GetServiceQuota"),
+        sdk_error("AccessDeniedException", "GetServiceQuota"),
     ]
 
     with pytest.raises(ModuleFail) as raised:
@@ -142,10 +140,10 @@ def test_get_quota_reports_context_fallback_failures():
 @pytest.mark.parametrize(
     ("applied_error", "default_error", "message"),
     [
-        (error("AccessDeniedException", "GetServiceQuota"), None, "Unable to get AWS service quota ec2/L-1"),
+        (sdk_error("AccessDeniedException", "GetServiceQuota"), None, "Unable to get AWS service quota ec2/L-1"),
         (
-            error("NoSuchResourceException", "GetServiceQuota"),
-            error("AccessDeniedException", "GetAWSDefaultServiceQuota"),
+            sdk_error("NoSuchResourceException", "GetServiceQuota"),
+            sdk_error("AccessDeniedException", "GetAWSDefaultServiceQuota"),
             "Unable to get AWS default service quota ec2/L-1",
         ),
     ],

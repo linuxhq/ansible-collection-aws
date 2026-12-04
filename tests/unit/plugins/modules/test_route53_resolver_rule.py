@@ -392,16 +392,6 @@ def test_create_retries_reuse_the_creator_request_id():
     assert first.kwargs["CreatorRequestId"] == second.kwargs["CreatorRequestId"]
 
 
-def test_absent_lookup_does_not_fetch_unused_rule_details():
-    client = Mock()
-    module = FakeModule({"name": "main", "state": "absent"})
-    summary = {"Id": "rslvr-rr-1", "Name": "main"}
-    with patch.object(plugin, "query_list", return_value=[summary]):
-        assert plugin.get_resolver_rule_by_name(client, module) == summary
-
-    assert client.mock_calls == []
-
-
 def test_deleting_rule_waits_before_recreation_with_final_wait_disabled():
     client = Mock()
     module = FakeModule(

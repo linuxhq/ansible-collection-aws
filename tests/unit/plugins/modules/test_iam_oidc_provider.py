@@ -10,8 +10,10 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     ModuleInitialized,
+    assert_documents_shape,
     assert_module_contract,
     assert_module_rejects,
+    documented_returns,
 )
 
 
@@ -990,3 +992,14 @@ def test_create_leaves_reserved_tag_keys_to_iam():
         plugin.ensure_present(Mock(), module)
 
     assert raised.value.values["changed"] is True
+
+
+def test_return_documents_every_get_provider_field():
+    contains = documented_returns(plugin)["open_id_connect_provider"]["contains"]
+    assert_documents_shape(contains, "iam", "GetOpenIDConnectProviderResponse")
+    # assert_documents_shape does not descend into list elements.
+    assert_documents_shape(
+        contains["context_provider"]["contains"]["key_definition_list"]["contains"],
+        "iam",
+        "ContextProviderKeyDefinition",
+    )

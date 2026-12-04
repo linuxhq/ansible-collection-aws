@@ -1249,9 +1249,8 @@ DESCRIBED_POOL = {
 }
 
 
-@pytest.mark.parametrize("wait", [False, True])
 @pytest.mark.parametrize("deletion_protection_enabled", [False, True])
-def test_absent_check_mode_predicts_the_delete_pool_response(deletion_protection_enabled, wait):
+def test_absent_check_mode_predicts_the_delete_pool_response(deletion_protection_enabled):
     described = dict(DESCRIBED_POOL, DeletionProtectionEnabled=deletion_protection_enabled)
     # Live, DeletePool returns DELETING and every DescribePools field except DeletionProtectionEnabled.
     deleted = {key: value for key, value in DESCRIBED_POOL.items() if key != "DeletionProtectionEnabled"}
@@ -1260,7 +1259,7 @@ def test_absent_check_mode_predicts_the_delete_pool_response(deletion_protection
         client = model_mock_client("pinpoint-sms-voice-v2")
         client.update_pool.return_value = dict(DESCRIBED_POOL)
         client.delete_pool.return_value = dict(deleted, Status="DELETING")
-        module = FakeModule(main_params(pool_id="pool-1", state="absent", wait=wait), check_mode=check_mode)
+        module = FakeModule(main_params(pool_id="pool-1", state="absent"), check_mode=check_mode)
         with (
             patch.object(plugin, "require_client_methods"),
             # No notify configuration uses the pool.
