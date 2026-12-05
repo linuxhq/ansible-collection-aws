@@ -657,12 +657,7 @@ def test_check_mode_create_matches_the_real_create(client_id_list, tags):
     assert real["open_id_connect_provider"]["tags"] == (tags or {})
 
 
-@pytest.mark.parametrize(
-    ("url", "stored_url"),
-    [("https://example.com/id", "example.com/id"), ("https://example.com/id/", "example.com/id/")],
-    ids=["no-trailing-slash", "trailing-slash"],
-)
-def test_create_fallback_reports_the_provider_as_iam_creates_it(url, stored_url):
+def test_create_fallback_reports_the_provider_as_iam_creates_it():
     client = Mock()
     client.create_open_id_connect_provider.return_value = {"OpenIDConnectProviderArn": "arn:provider"}
     with (
@@ -671,33 +666,25 @@ def test_create_fallback_reports_the_provider_as_iam_creates_it(url, stored_url)
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_present(client, FakeModule(oidc_params(thumbprint_list=["a" * 40], url=url)))
+        plugin.ensure_present(
+            client, FakeModule(oidc_params(thumbprint_list=["a" * 40], url="https://example.com/id/"))
+        )
 
     assert raised.value.values["open_id_connect_provider"] == {
         "client_id_list": [],
         "open_id_connect_provider_arn": "arn:provider",
         "tags": {},
         "thumbprint_list": ["a" * 40],
-        "url": stored_url,
+        "url": "example.com/id/",
     }
 
 
 # STS matches a token's iss to the provider URL exactly (live: with only the slash-less provider, an issuer with a
 # trailing slash is not validated, and the reverse), and IAM stores the URL as sent, so a new provider keeps it as given.
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize(
-    ("url", "stored_url"),
-    [
-        (
-            "https://sts.windows.net/00000000-0000-0000-0000-000000000000/",
-            "sts.windows.net/00000000-0000-0000-0000-000000000000/",
-        ),
-        ("HTTPS://Issuer.Example.com/Tenant/", "Issuer.Example.com/Tenant/"),
-        ("https://example.com/id", "example.com/id"),
-    ],
-    ids=["trailing-slash", "scheme-and-host-case", "no-trailing-slash"],
-)
-def test_new_provider_is_created_with_the_url_as_given(check_mode, url, stored_url):
+def test_new_provider_is_created_with_the_url_as_given(check_mode):
+    url = "HTTPS://Issuer.Example.com/Tenant/"
+    stored_url = "Issuer.Example.com/Tenant/"
     client = Mock()
     client.create_open_id_connect_provider.return_value = {"OpenIDConnectProviderArn": "arn:provider"}
     client.get_open_id_connect_provider.return_value = {

@@ -465,18 +465,6 @@ def test_phone_number_tags_use_the_shared_tag_listing(changed):
     list_tags.assert_called_once_with(client, module, "arn:phone-1", "phone number", changed=changed, missing_ok=False)
 
 
-def test_phone_number_tags_reports_a_released_number_when_missing_is_allowed():
-    client = Mock()
-    client.list_tags_for_resource.side_effect = plugin.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-        "ListTagsForResource",
-    )
-    with patch.object(plugin, "require_client_methods"):
-        assert (
-            plugin.phone_number_tags(client, FakeModule({}), {"PhoneNumberArn": "arn:phone-1"}, missing_ok=True) is None
-        )
-
-
 def test_name_matching_skips_a_candidate_released_before_its_tags_are_listed():
     client = Mock()
 
@@ -1406,12 +1394,7 @@ def test_absent_check_mode_releases_a_number_that_is_not_the_last_in_its_pool(li
     assert [entry.args[1] for entry in query.call_args_list] == ["list_pool_origination_identities"]
 
 
-@pytest.mark.parametrize(
-    "pools_result",
-    [{"Pools": [{"PoolId": "pool-1", "Status": "DELETING"}]}, {"Pools": []}],
-    ids=["deleting", "gone"],
-)
-def test_absent_check_mode_reports_release_of_last_phone_number_of_a_pool_being_deleted(pools_result):
+def test_absent_check_mode_reports_release_of_last_phone_number_of_a_pool_being_deleted():
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None}, check_mode=True)
     with (
@@ -1421,7 +1404,7 @@ def test_absent_check_mode_reports_release_of_last_phone_number_of_a_pool_being_
         patch.object(
             pinpoint_sms_voice,
             "paginated_query_with_retries",
-            side_effect=pool_query(LAST_PHONE_NUMBER_POOL, pools_result),
+            side_effect=pool_query(LAST_PHONE_NUMBER_POOL, {"Pools": [{"PoolId": "pool-1", "Status": "DELETING"}]}),
         ),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,

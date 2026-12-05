@@ -633,7 +633,7 @@ def main():
             # AWS can expose an invocation before populating its status, so a missing status is polled again.
             invocation_statuses = [invocation.get("Status") for invocation in invocations]
             if command_status in TERMINAL_STATUSES and not invocations:
-                if command_status in SUCCESS_STATUSES and command.get("TargetCount") == 0:
+                if command_status in SUCCESS_STATUSES and command["TargetCount"] == 0:
                     module.warn(
                         f"AWS Systems Manager command {command_id} completed without invocations; no targets matched"
                     )
@@ -650,9 +650,8 @@ def main():
                     )
 
             # The command and invocation APIs can become consistent at different times.
-            target_count = command.get("TargetCount")
             invocation_ids = {invocation.get("InstanceId") for invocation in invocations}
-            all_targets_reported = target_count is None or len(invocation_ids - {None}) >= target_count
+            all_targets_reported = len(invocation_ids - {None}) >= command["TargetCount"]
             if (
                 command_status in TERMINAL_STATUSES
                 and all_targets_reported

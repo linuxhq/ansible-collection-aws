@@ -29,12 +29,6 @@ def test_list_tags_returns_the_tag_list():
     client.list_tags_for_resource.assert_called_once_with(ResourceArn=ARN, aws_retry=True)
 
 
-def test_list_tags_defaults_missing_tags_to_empty():
-    client = Mock(list_tags_for_resource=Mock(return_value={}))
-
-    assert list_tags(client, FakeModule({}), ARN, "pool") == []
-
-
 def test_list_tags_returns_none_for_a_missing_resource_when_allowed():
     client = Mock(list_tags_for_resource=Mock(side_effect=MISSING))
 

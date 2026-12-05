@@ -488,8 +488,7 @@ def get_phone_number(client, module, phone_number_id, changed=False):
             msg=f"Unable to describe Pinpoint SMS Voice V2 phone number {phone_number_id}",
         )
 
-    phone_numbers = response.get("PhoneNumbers", [])
-    return phone_numbers[0] if phone_numbers else None
+    return response["PhoneNumbers"][0]
 
 
 def wait_for_phone_number_active(client, module, phone_number_id, tags=None, changed=False):

@@ -251,11 +251,7 @@ def get_sender_id(client, module):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to describe {describe_name(module)}")
 
-    sender_ids = response.get("SenderIds", [])
-    if not sender_ids:
-        return None
-
-    return sender_ids[0]
+    return response["SenderIds"][0]
 
 
 def require_message_types(module, current):

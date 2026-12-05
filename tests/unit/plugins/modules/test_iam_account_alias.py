@@ -26,6 +26,7 @@ def test_list_account_aliases_uses_the_shared_paginated_query():
     ("state", "current", "check_mode", "changed", "aliases"),
     [
         ("present", ["alias"], False, False, ["alias"]),
+        ("present", ["old-alias"], False, True, ["alias"]),
         ("present", ["old-alias"], True, True, ["alias"]),
         ("absent", ["alias"], False, True, []),
         ("absent", ["alias"], True, True, []),
@@ -43,7 +44,11 @@ def test_alias_state_is_reconciled(state, current, check_mode, changed, aliases)
         (plugin.ensure_present if state == "present" else plugin.ensure_absent)(client, module)
 
     assert raised.value.values == {"changed": changed, "account_aliases": aliases, "name": "alias", "state": state}
-    client.create_account_alias.assert_not_called()
+    if state == "present" and changed and not check_mode:
+        client.create_account_alias.assert_called_once_with(AccountAlias="alias", aws_retry=True)
+    else:
+        client.create_account_alias.assert_not_called()
+
     if state == "absent" and changed and not check_mode:
         client.delete_account_alias.assert_called_once_with(AccountAlias="alias", aws_retry=True)
     else:
@@ -69,20 +74,6 @@ def test_absent_reports_unchanged_when_alias_disappears_during_delete():
 
 def test_module_contract():
     assert_module_contract(plugin)
-
-
-def test_existing_alias_is_replaced():
-    client = Mock()
-    module = FakeModule({"name": "new-alias"})
-    with (
-        patch.object(plugin, "list_account_aliases", return_value=["old-alias"]),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module)
-
-    client.delete_account_alias.assert_not_called()
-    client.create_account_alias.assert_called_once_with(AccountAlias="new-alias", aws_retry=True)
 
 
 def test_failed_replacement_preserves_existing_alias():

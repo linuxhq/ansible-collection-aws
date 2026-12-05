@@ -238,13 +238,26 @@ def test_context_id_requests_a_resource_level_increase():
     assert methods["get_aws_default_service_quota"] == ("QuotaCode", "ServiceCode")
 
 
-def test_context_id_check_mode_reports_the_context():
-    client = Mock()
-    client.get_service_quota.return_value = {"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "arn:resource"}}}
+@pytest.mark.parametrize(
+    ("get_service_quota", "default_quota"),
+    [
+        ({"return_value": {"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "arn:resource"}}}}, None),
+        (
+            {"side_effect": [sdk_error("NoSuchResourceException", "GetServiceQuota")] * 2},
+            {"Quota": {"Value": 5.0}},
+        ),
+    ],
+    ids=["applied", "without-applied-value"],
+)
+def test_context_id_check_mode_reports_the_context(get_service_quota, default_quota):
+    client = Mock(get_service_quota=Mock(**get_service_quota))
+    client.get_aws_default_service_quota.return_value = default_quota
     result = run(FakeModule(params(context_id="arn:resource"), check_mode=True, client=client))[0]
 
+    assert result.values["changed"]
     assert result.values["requested_quota"]["quota_context"] == {"context_id": "arn:resource"}
     assert result.values["requested_quota"]["quota_requested_at_level"] == "RESOURCE"
+    client.request_service_quota_increase.assert_not_called()
 
 
 def test_mismatched_quota_context_fails_before_requesting():
@@ -298,21 +311,6 @@ def test_context_without_applied_value_requests_a_resource_level_increase():
     client.request_service_quota_increase.assert_called_once_with(
         QuotaCode="L-1", ServiceCode="ec2", ContextId="arn:resource", DesiredValue=10.0, aws_retry=True
     )
-
-
-def test_context_without_applied_value_check_mode_reports_the_context():
-    client = Mock()
-    client.get_service_quota.side_effect = [
-        sdk_error("NoSuchResourceException", "GetServiceQuota"),
-        sdk_error("NoSuchResourceException", "GetServiceQuota"),
-    ]
-    client.get_aws_default_service_quota.return_value = {"Quota": {"Value": 5.0}}
-    result = run(FakeModule(params(context_id="arn:resource"), check_mode=True, client=client))[0]
-
-    assert result.values["changed"]
-    assert result.values["requested_quota"]["quota_context"] == {"context_id": "arn:resource"}
-    assert result.values["requested_quota"]["quota_requested_at_level"] == "RESOURCE"
-    client.request_service_quota_increase.assert_not_called()
 
 
 def test_context_without_applied_value_at_the_desired_value_is_unchanged():

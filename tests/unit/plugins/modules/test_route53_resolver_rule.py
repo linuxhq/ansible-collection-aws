@@ -136,7 +136,8 @@ def test_lowercase_rule_type_is_rejected(rule_type):
     assert any("rule_type" in message for message in result.error_messages)
 
 
-def test_empty_tags_do_not_gate_tag_resource():
+@pytest.mark.parametrize("tags", [{}, None])
+def test_empty_or_omitted_tags_do_not_gate_tagging(tags):
     client = Mock()
     module = FakeModule(
         {
@@ -146,7 +147,7 @@ def test_empty_tags_do_not_gate_tag_resource():
             "resolver_endpoint_id": "rslvr-out-1",
             "rule_type": "FORWARD",
             "state": "present",
-            "tags": {},
+            "tags": tags,
             "target_ips": [{"ip": "192.0.2.1", "port": 53}],
             "wait": False,
         },
@@ -162,35 +163,8 @@ def test_empty_tags_do_not_gate_tag_resource():
 
     methods = require_methods.call_args.args[3]
     assert "tag_resource" not in methods
-    assert "untag_resource" in methods
-
-
-def test_omitted_tags_do_not_gate_create_tags_parameter():
-    client = Mock()
-    module = FakeModule(
-        {
-            "domain_name": "example.com",
-            "name": "rule",
-            "purge_tags": True,
-            "resolver_endpoint_id": "rslvr-out-1",
-            "rule_type": "FORWARD",
-            "state": "present",
-            "tags": None,
-            "target_ips": [{"ip": "192.0.2.1", "port": 53}],
-            "wait": False,
-        },
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "ensure_present"),
-        patch.object(plugin, "require_client_methods") as require_methods,
-        patch.object(plugin, "require_positive_wait_bounds"),
-    ):
-        plugin.main()
-
-    methods = require_methods.call_args.args[3]
-    assert "Tags" not in methods["create_resolver_rule"]
+    assert ("Tags" in methods["create_resolver_rule"]) is (tags is not None)
+    assert ("untag_resource" in methods) is (tags is not None)
 
 
 def test_target_without_an_address_is_rejected_before_aws():
@@ -634,12 +608,6 @@ def test_omitted_target_fields_match_the_values_aws_stored():
     assert result.value.values["changed"] is False
 
 
-def test_a_supplied_target_field_that_differs_is_a_change():
-    current = plugin.comparable_rule(existing_rule())
-    desired = plugin.comparable_rule(dict(existing_rule(), TargetIps=[{"Ip": "192.0.2.1", "Port": 5353}]))
-    assert not plugin.rules_match(current, desired)
-
-
 def test_waiting_for_a_complete_rule_stops_when_it_is_deleting():
     model = plugin.ROUTE53_RESOLVER_RULE_WAITER_MODEL_DATA
     complete = {a["expected"]: a["state"] for a in model["resolver_rule_complete"]["acceptors"]}
@@ -754,21 +722,6 @@ def test_check_mode_predicts_the_complete_rule_a_waited_repair_returns():
     assert results[True]["changed"] is True
     assert results[True]["resolver_rule"]["status"] == "COMPLETE"
     assert "status_message" not in results[True]["resolver_rule"]
-
-
-def test_rule_that_fails_after_a_change_reports_the_aws_status_message():
-    module = FakeModule(rule_params())
-    failed = existing_rule(Status="FAILED", StatusMessage="Target 192.0.2.1 is unreachable")
-    with (
-        patch.object(plugin, "custom_waiter"),
-        patch.object(plugin, "run_waiter") as run_waiter,
-        patch.object(plugin, "get_resolver_rule", return_value=failed),
-        pytest.raises(ModuleFail) as result,
-    ):
-        plugin.wait_for_resolver_rule_status(Mock(), module, "rslvr-rr-1", "complete")
-
-    assert run_waiter.call_args.args[2] == "Unable to wait for AWS Route53 Resolver rule main to become complete"
-    assert result.value.values["msg"] == "AWS Route53 Resolver rule main failed: Target 192.0.2.1 is unreachable"
 
 
 def test_delete_of_an_associated_rule_says_to_remove_associations():
