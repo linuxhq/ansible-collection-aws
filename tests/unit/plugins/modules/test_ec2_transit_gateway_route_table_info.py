@@ -119,32 +119,16 @@ def test_route_table_ids_take_precedence_over_the_id_filter():
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "query_list", return_value=[]) as query,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert sorted(query.call_args.kwargs["Filters"], key=lambda item: item["Name"]) == [
-        {"Name": "state", "Values": ["available"]},
-        {"Name": "transit-gateway-route-table-id", "Values": ["tgw-rtb-1"]},
-    ]
-    assert module.params["filters"]["transit-gateway-route-table-id"] == "ignored"
-
-
-def test_missing_route_table_id_returns_an_empty_list():
-    module = FakeModule(
-        {"filters": None, "transit_gateway_route_table_ids": ["tgw-rtb-missing"]},
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", return_value=[]) as query,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
     assert raised.value.values["transit_gateway_route_tables"] == []
-    assert "TransitGatewayRouteTableIds" not in query.call_args.kwargs
+    assert sorted(query.call_args.kwargs["Filters"], key=lambda item: item["Name"]) == [
+        {"Name": "state", "Values": ["available"]},
+        {"Name": "transit-gateway-route-table-id", "Values": ["tgw-rtb-1"]},
+    ]
+    assert module.params["filters"]["transit-gateway-route-table-id"] == "ignored"
 
 
 def test_untagged_route_table_result_omits_tags_as_documented():

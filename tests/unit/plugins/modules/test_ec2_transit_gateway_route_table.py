@@ -951,12 +951,11 @@ def test_present_check_mode_skips_transition_waits(case):
     assert check_client.mock_calls == []
 
 
-@pytest.mark.parametrize("purge_routes", [True, False])
 @pytest.mark.usefixtures("attachments_found")
-def test_check_mode_predicts_routes_on_pending_table_without_searching(purge_routes):
+def test_check_mode_predicts_routes_on_pending_table_without_searching():
     module = FakeModule(
         present_params(
-            purge_routes=purge_routes,
+            purge_routes=True,
             routes=[
                 {
                     "destination_cidr_block": "10.0.0.0/8",

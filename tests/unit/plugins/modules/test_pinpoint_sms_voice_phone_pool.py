@@ -30,6 +30,7 @@ def test_module_contract():
         ("state", "present", ["origination_identity", "pool_id"], True),
     ]
     assert "required_one_of" not in options
+    assert "default" not in options["argument_spec"]["deletion_protection_enabled"]
 
 
 @pytest.mark.parametrize("shape_name", ["PoolInformation", "CreatePoolResult", "UpdatePoolResult", "DeletePoolResult"])
@@ -57,11 +58,6 @@ def test_optional_create_parameters_are_not_gated_when_omitted():
         "Tags",
     )
     assert "tag_resource" not in methods
-
-
-def test_module_has_no_deletion_protection_default():
-    options = assert_module_contract(plugin)
-    assert "default" not in options["argument_spec"]["deletion_protection_enabled"]
 
 
 def test_omitted_deletion_protection_leaves_an_existing_pool_unchanged():

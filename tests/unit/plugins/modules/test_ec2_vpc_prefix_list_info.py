@@ -166,34 +166,18 @@ def test_prefix_list_ids_take_precedence_over_the_id_filter():
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "query_list", return_value=[]) as query,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert sorted(query.call_args.kwargs["Filters"], key=lambda item: item["Name"]) == [
-        {"Name": "prefix-list-id", "Values": ["pl-1"]},
-        {"Name": "prefix-list-name", "Values": ["main"]},
-    ]
-    assert module.params["filters"]["prefix-list-id"] == "ignored"
-
-
-def test_missing_prefix_list_id_returns_an_empty_list():
-    module = FakeModule(
-        {"filters": None, "prefix_list_ids": ["pl-missing"], "target_version": None},
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", return_value=[]) as query,
         patch.object(plugin, "paginated_query_with_retries") as entries,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
     assert raised.value.values["prefix_lists"] == []
-    assert "PrefixListIds" not in query.call_args.kwargs
     entries.assert_not_called()
+    assert sorted(query.call_args.kwargs["Filters"], key=lambda item: item["Name"]) == [
+        {"Name": "prefix-list-id", "Values": ["pl-1"]},
+        {"Name": "prefix-list-name", "Values": ["main"]},
+    ]
+    assert module.params["filters"]["prefix-list-id"] == "ignored"
 
 
 def test_target_version_is_omitted_for_aws_managed_prefix_lists():

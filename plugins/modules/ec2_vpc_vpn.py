@@ -1066,7 +1066,7 @@ def find_connections(client, module, connection_id=None, changed=False):
         matches = [
             match
             for match in matches
-            if boto3_tag_list_to_ansible_dict(match.get("Tags") or []).get("Name") == module.params["name"]
+            if boto3_tag_list_to_ansible_dict(match.get("Tags", [])).get("Name") == module.params["name"]
         ]
         # A deleting connection keeps its name until it is deleted; a replacement with the same name is the match.
         active = [match for match in matches if match.get("State") != "deleting"]
@@ -1381,15 +1381,10 @@ def validate_network(module, value, name, version):
 def validate_inputs(module):
     require_positive_wait_bounds(module, always=True)
 
-    # An empty name would leave find_connections without filters.
-    if module.params["name"] is not None and not module.params["name"]:
-        module.fail_json(msg="name must not be empty")
-
-    if module.params["filters"] is not None and not module.params["filters"]:
-        module.fail_json(msg="filters must not be empty")
-
-    if module.params["vpn_connection_id"] is not None and not module.params["vpn_connection_id"]:
-        module.fail_json(msg="vpn_connection_id must not be empty")
+    # An empty selector would leave find_connections without filters.
+    for selector in ("name", "filters", "vpn_connection_id"):
+        if module.params[selector] is not None and not module.params[selector]:
+            module.fail_json(msg=f"{selector} must not be empty")
 
     if module.params["state"] == "absent":
         return
@@ -1507,7 +1502,7 @@ def desired_tags(module, current):
         return {}, []
 
     require_valid_tags(module, tags, ec2=True)
-    current_tags = boto3_tag_list_to_ansible_dict(current.get("Tags") or [])
+    current_tags = boto3_tag_list_to_ansible_dict(current.get("Tags", []))
     tags_to_set, tag_keys_to_unset = compare_aws_tags(current_tags, tags, purge)
     require_resulting_tag_limit(module, current_tags, tags_to_set, tag_keys_to_unset, 50, "VPN connection")
     return tags_to_set, tag_keys_to_unset

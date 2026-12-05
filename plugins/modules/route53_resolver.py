@@ -386,33 +386,8 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.wait import (
 )
 
 ROUTE53_RESOLVER_ENDPOINT_WAITER_MODEL_DATA = {
-    "resolver_endpoint_operational": {
-        "delay": 5,
-        "maxAttempts": 60,
-        "operation": "GetResolverEndpoint",
-        "acceptors": [
-            {
-                "argument": "ResolverEndpoint.Status",
-                "expected": "OPERATIONAL",
-                "matcher": "path",
-                "state": "success",
-            },
-            {
-                "argument": "ResolverEndpoint.Status",
-                "expected": "DELETING",
-                "matcher": "path",
-                "state": "failure",
-            },
-            # Terminal: the waited write fails with the endpoint's StatusMessage instead of the waiter's error.
-            {
-                "argument": "ResolverEndpoint.Status",
-                "expected": "ACTION_NEEDED",
-                "matcher": "path",
-                "state": "success",
-            },
-        ],
-    },
-    # Settled states between IP address changes; ACTION_NEEDED is repaired by replacing failed addresses.
+    # Settled states: an operational wait then fails on ACTION_NEEDED with the endpoint's StatusMessage, while
+    # between IP address changes ACTION_NEEDED is repaired by replacing failed addresses.
     "resolver_endpoint_settled": {
         "delay": 5,
         "maxAttempts": 60,
@@ -1157,7 +1132,11 @@ def wait_for_resolver_endpoint_status(client, module, resolver_endpoint_id, stat
 
     run_waiter(
         module,
-        custom_waiter(client, ROUTE53_RESOLVER_ENDPOINT_WAITER_MODEL_DATA, f"resolver_endpoint_{state}"),
+        custom_waiter(
+            client,
+            ROUTE53_RESOLVER_ENDPOINT_WAITER_MODEL_DATA,
+            "resolver_endpoint_deleted" if state == "deleted" else "resolver_endpoint_settled",
+        ),
         error_msg,
         changed=changed,
         deadline=deadline,

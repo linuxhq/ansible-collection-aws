@@ -17,13 +17,15 @@ def test_module_contract():
     assert options["argument_spec"]["id"]["type"] == "str"
 
 
-def test_id_uses_get_reusable_delegation_set():
+# GetReusableDelegationSet returns the bare ID for a full-path request as well.
+@pytest.mark.parametrize("delegation_set_id", ["delegation-1", "/delegationset/delegation-1"])
+def test_id_uses_get_reusable_delegation_set(delegation_set_id):
     client = Mock(get_reusable_delegation_set=Mock(return_value={"DelegationSet": {"Id": "delegation-1"}}))
-    module = FakeModule({"id": "delegation-1"}, client=client)
+    module = FakeModule({"id": delegation_set_id}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require_methods,
-        pytest.raises(ModuleExit),
+        pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
@@ -33,7 +35,8 @@ def test_id_uses_get_reusable_delegation_set():
         "Route53",
         {"get_reusable_delegation_set": ("Id",)},
     )
-    client.get_reusable_delegation_set.assert_called_once_with(Id="delegation-1", aws_retry=True)
+    client.get_reusable_delegation_set.assert_called_once_with(Id=delegation_set_id, aws_retry=True)
+    assert raised.value.values["delegation_sets"] == [{"id": "delegation-1"}]
 
 
 def test_missing_id_returns_empty_list():
@@ -101,16 +104,3 @@ def test_id_without_a_delegation_set_id_fails_before_any_aws_call(delegation_set
         )
     }
     client.get_reusable_delegation_set.assert_not_called()
-
-
-def test_get_accepts_full_path_for_bare_response_id():
-    client = Mock(get_reusable_delegation_set=Mock(return_value={"DelegationSet": {"Id": "delegation-1"}}))
-    module = FakeModule({"id": "/delegationset/delegation-1"}, client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["delegation_sets"] == [{"id": "delegation-1"}]

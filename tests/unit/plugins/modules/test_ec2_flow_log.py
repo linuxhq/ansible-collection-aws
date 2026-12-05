@@ -256,22 +256,29 @@ def test_blank_tag_values_match_the_empty_value_ec2_stores(check_mode):
     client.create_tags.assert_not_called()
 
 
-def test_partial_create_failure_is_not_reported_as_success():
+@pytest.mark.parametrize(
+    ("flow_log_ids", "resource_ids", "changed"),
+    # EC2 omits FlowLogIds when no flow log was created.
+    [(None, ["vpc-2"], False), (["fl-1"], ["vpc-1", "vpc-2"], True)],
+)
+def test_partial_create_failure_reports_whether_other_flow_logs_were_created(flow_log_ids, resource_ids, changed):
     client = Mock()
-    client.create_flow_logs.return_value = {"Unsuccessful": [{"Error": {"Code": "LimitExceeded"}}]}
-    params = present_params(
-        deliver_logs_permission_arn=ROLE_ARN, log_group_name="flow", log_destination_type=None, log_destination=None
-    )
+    client.create_flow_logs.return_value = {
+        "Unsuccessful": [{"Error": {"Code": "LimitExceeded"}, "ResourceId": "vpc-2"}],
+    }
+    if flow_log_ids is not None:
+        client.create_flow_logs.return_value["FlowLogIds"] = flow_log_ids
+
     with (
         patch.object(plugin, "get_flow_logs", return_value=[]),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleFail) as raised,
     ):
-        plugin.ensure_present(client, FakeModule(params))
+        plugin.ensure_present(client, FakeModule(present_params(resource_ids=resource_ids)))
 
     assert "one or more resources" in raised.value.values["msg"]
     assert raised.value.values["unsuccessful"][0]["error"]["code"] == "LimitExceeded"
-    assert raised.value.values["changed"] is False
+    assert raised.value.values["changed"] is changed
 
 
 def test_create_result_keeps_ids_missing_from_eventually_consistent_describe():
@@ -926,22 +933,6 @@ def test_replacement_waits_for_a_later_run_when_a_replacement_is_not_described_y
     assert result.value.values["deleted_flow_log_ids"] == []
     assert "will be purged on a later run" in module.warnings[0]
     client.delete_flow_logs.assert_not_called()
-
-
-def test_partial_create_failure_reports_changed_when_other_flow_logs_were_created():
-    client = Mock()
-    client.create_flow_logs.return_value = {
-        "FlowLogIds": ["fl-1"],
-        "Unsuccessful": [{"Error": {"Code": "LimitExceeded"}, "ResourceId": "vpc-2"}],
-    }
-    with (
-        patch.object(plugin, "get_flow_logs", return_value=[]),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_present(client, FakeModule(present_params(resource_ids=["vpc-1", "vpc-2"])))
-
-    assert raised.value.values["changed"] is True
 
 
 @pytest.mark.parametrize(("missing_resource_ids", "changed"), [([], False), (["vpc-2"], True)])

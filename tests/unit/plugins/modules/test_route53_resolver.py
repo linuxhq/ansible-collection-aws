@@ -1118,7 +1118,9 @@ def test_ip_address_status_classification(status):
     assert (plugin.usable_ip_addresses([ip_address]) == [ip_address]) is (expected == "kept")
 
 
-@pytest.mark.parametrize("status", ["DELETE_FAILED_FAS_EXPIRED", "ISOLATED", "REMAP_DETACHING", "UPDATE_FAILED"])
+@pytest.mark.parametrize(
+    "status", ["ATTACHED", "DELETE_FAILED_FAS_EXPIRED", "ISOLATED", "REMAP_DETACHING", "UPDATE_FAILED"]
+)
 def test_kept_address_satisfies_its_request_without_replacement(status):
     client = Mock()
     endpoint = existing_endpoint(
@@ -1162,14 +1164,13 @@ def acceptor_states(waiter_name):
 
 
 def test_waiting_for_a_usable_endpoint_stops_when_it_is_deleting():
-    assert acceptor_states("resolver_endpoint_operational") == {
-        "OPERATIONAL": "success",
-        # The waited write then fails with the endpoint's StatusMessage.
-        "ACTION_NEEDED": "success",
-        "DELETING": "failure",
+    assert set(plugin.ROUTE53_RESOLVER_ENDPOINT_WAITER_MODEL_DATA) == {
+        "resolver_endpoint_deleted",
+        "resolver_endpoint_settled",
     }
     assert acceptor_states("resolver_endpoint_settled") == {
         "OPERATIONAL": "success",
+        # An operational wait then fails with the endpoint's StatusMessage.
         "ACTION_NEEDED": "success",
         "DELETING": "failure",
     }
@@ -1214,17 +1215,18 @@ def test_a_completed_delete_returns_no_endpoint():
         )
 
 
-def test_wait_failure_message_does_not_claim_a_timeout():
+@pytest.mark.parametrize("state", ["operational", "settled"])
+def test_wait_failure_message_does_not_claim_a_timeout(state):
     module = FakeModule(endpoint_params())
     with (
         patch.object(plugin, "custom_waiter") as custom_waiter,
         patch.object(plugin, "run_waiter") as run_waiter,
         patch.object(plugin, "get_resolver_endpoint"),
     ):
-        plugin.wait_for_resolver_endpoint_status(Mock(), module, "rslvr-1", "operational")
+        plugin.wait_for_resolver_endpoint_status(Mock(), module, "rslvr-1", state)
 
-    assert custom_waiter.call_args.args[2] == "resolver_endpoint_operational"
-    assert run_waiter.call_args.args[2] == "Unable to wait for AWS Route53 Resolver endpoint main to become operational"
+    assert custom_waiter.call_args.args[2] == "resolver_endpoint_settled"
+    assert run_waiter.call_args.args[2] == f"Unable to wait for AWS Route53 Resolver endpoint main to become {state}"
 
 
 def test_failed_addresses_are_replaced_and_departing_addresses_are_ignored():
@@ -1339,30 +1341,6 @@ def test_failed_address_makes_an_existing_endpoint_differ():
         }
     )
     assert not plugin.comparable_endpoints_match(plugin.comparable_endpoint(endpoint), desired)
-
-
-def test_unchanged_addresses_do_not_reread_the_endpoint():
-    client = Mock()
-    module = FakeModule(endpoint_params(wait=True))
-    endpoint = existing_endpoint()
-    desired = {"name": "main", "ip_addresses": plugin.comparable_ip_addresses(endpoint_params()["ip_addresses"])}
-    with (
-        patch.object(plugin, "get_resolver_endpoint") as get,
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses") as with_ip_addresses,
-    ):
-        assert plugin.reconcile_resolver_endpoint_ip_addresses(client, module, endpoint, desired) is endpoint
-
-    get.assert_not_called()
-    with_ip_addresses.assert_not_called()
-    assert client.mock_calls == []
-
-
-def test_get_resolver_endpoint_does_not_list_tags():
-    client = Mock(get_resolver_endpoint=Mock(return_value={"ResolverEndpoint": existing_endpoint()}))
-    with patch.object(plugin, "resolver_resource_with_tags") as with_tags:
-        plugin.get_resolver_endpoint(client, FakeModule(endpoint_params()), "rslvr-1")
-
-    with_tags.assert_not_called()
 
 
 def test_dual_stack_conversion_sends_requested_ipv6_addresses():

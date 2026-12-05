@@ -614,33 +614,18 @@ def test_absent_disassociates_with_the_phone_number_country_before_release():
     assert raised.value.values["changed"] is True
 
 
-def test_absent_tolerates_disappearing_prerequisites():
-    missing = plugin.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-        "DeletePhoneNumber",
-    )
+@pytest.mark.parametrize(
+    ("disassociate_error", "changed"),
+    [
+        # Both prerequisites disappear, so nothing was changed.
+        (sdk_error("ResourceNotFoundException", "DisassociateOriginationIdentity"), False),
+        # The number disappears after its disassociation, which was a change.
+        (None, True),
+    ],
+)
+def test_absent_update_not_found_reports_whether_the_number_was_changed(disassociate_error, changed):
     client = Mock()
-    client.disassociate_origination_identity.side_effect = missing
-    client.update_phone_number.side_effect = missing
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent"})
-
-    with (
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1"),
-        ),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values["changed"] is False
-    client.release_phone_number.assert_not_called()
-
-
-def test_absent_deletion_protection_race_after_disassociation_reports_changed():
-    client = Mock()
+    client.disassociate_origination_identity.side_effect = disassociate_error
     client.update_phone_number.side_effect = sdk_error("ResourceNotFoundException", "UpdatePhoneNumber")
     module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
     with (
@@ -653,7 +638,7 @@ def test_absent_deletion_protection_race_after_disassociation_reports_changed():
     ):
         plugin.ensure_absent(client, module)
 
-    assert raised.value.values["changed"] is True
+    assert raised.value.values["changed"] is changed
     assert "phone_number" not in raised.value.values
     client.release_phone_number.assert_not_called()
 

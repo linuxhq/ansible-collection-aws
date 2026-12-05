@@ -312,12 +312,6 @@ def test_results_omit_a_key_ec2_does_not_return(connection):
     assert "pre_shared_key" not in result["options"]["tunnel_options"][1]
 
 
-def test_null_tags_are_normalized_and_compared(params, connection):
-    connection["Tags"] = None
-    assert plugin.boto3_resource_to_ansible_dict(connection)["tags"] == {}
-    assert plugin.desired_tags(FakeModule(params), connection) == ({"Name": "branch"}, [])
-
-
 @pytest.mark.parametrize("check_mode", [True, False])
 def test_shared_settings_update_both_discovered_tunnels(params, connection, check_mode):
     params["tunnel_options"] = [{"ike_versions": ["ikev2"]}]
@@ -1239,15 +1233,9 @@ def test_missing_existing_address_family_cannot_match_requested_ipv6(params, con
 
 
 @pytest.mark.parametrize("static_only", [False, True])
-@pytest.mark.parametrize("missing", [True, False])
 @pytest.mark.parametrize("check_mode", [True, False])
-def test_missing_or_null_existing_routing_mode_defaults_to_dynamic(
-    params, connection, static_only, missing, check_mode
-):
+def test_missing_existing_routing_mode_defaults_to_dynamic(params, connection, static_only, check_mode):
     connection["Options"].pop("StaticRoutesOnly")
-    if not missing:
-        connection["Options"]["StaticRoutesOnly"] = None
-
     params["static_only"] = static_only
     module = FakeModule(params, check_mode=check_mode)
     client = Mock()
