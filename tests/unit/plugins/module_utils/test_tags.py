@@ -301,22 +301,6 @@ def test_ssm_tag_methods_lists_only_needed_methods_in_order(tags, purge_tags, me
     assert list(ssm_tag_methods(tags, purge_tags).items()) == methods
 
 
-@pytest.mark.parametrize(
-    ("method", "tags_to_set", "tag_keys_to_unset", "message"),
-    (
-        ("delete_tags", {}, ["old"], "Unable to remove tags from EC2 flow logs fl-1, fl-2"),
-        ("create_tags", {"new": "value"}, [], "Unable to tag EC2 flow logs fl-1, fl-2"),
-    ),
-)
-def test_reconcile_ec2_tags_failures_name_resources(method, tags_to_set, tag_keys_to_unset, message):
-    client = Mock()
-    getattr(client, method).side_effect = sdk_error()
-    with pytest.raises(ModuleFail) as raised:
-        reconcile_ec2_tags(FakeModule({}), client, ["fl-1", "fl-2"], tags_to_set, tag_keys_to_unset, "EC2 flow logs")
-
-    assert raised.value.values["msg"] == message
-
-
 def test_reconcile_ec2_tags_batches_resource_ids():
     resource_ids = [f"fl-{index}" for index in range(101)]
     client = Mock()
@@ -331,14 +315,14 @@ def test_reconcile_ec2_tags_batches_resource_ids():
 @pytest.mark.parametrize(
     ("method", "tags_to_set", "tag_keys_to_unset", "message"),
     (
-        ("delete_tags", {}, ["old"], "Unable to remove tags from EC2 flow logs fl-100"),
-        ("create_tags", {"new": "value"}, [], "Unable to tag EC2 flow logs fl-100"),
+        ("delete_tags", {}, ["old"], "Unable to remove tags from EC2 flow logs fl-100, fl-101"),
+        ("create_tags", {"new": "value"}, [], "Unable to tag EC2 flow logs fl-100, fl-101"),
     ),
 )
 def test_reconcile_ec2_tags_later_batch_failure_reports_changed(method, tags_to_set, tag_keys_to_unset, message):
     client = Mock()
     getattr(client, method).side_effect = [{}, sdk_error()]
-    resource_ids = [f"fl-{index}" for index in range(101)]
+    resource_ids = [f"fl-{index}" for index in range(102)]
     with pytest.raises(ModuleFail) as raised:
         reconcile_ec2_tags(FakeModule({}), client, resource_ids, tags_to_set, tag_keys_to_unset, "EC2 flow logs")
 

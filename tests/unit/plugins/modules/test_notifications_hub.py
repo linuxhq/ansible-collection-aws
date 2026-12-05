@@ -72,10 +72,11 @@ def test_hub_lookup_matches_exact_region():
     assert result == {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "ACTIVE"}}
 
 
-def test_registering_hub_is_present():
+@pytest.mark.parametrize("status", ["ACTIVE", "REGISTERING"])
+def test_active_or_registering_hub_is_present_without_register(status):
     client = Mock()
     module = FakeModule({"region": "us-east-1"})
-    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "REGISTERING"}}
+    hub = {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": status}}
     with (
         patch.object(plugin, "query_list", return_value=[hub]),
         patch.object(plugin, "require_client_methods") as require,
@@ -84,7 +85,7 @@ def test_registering_hub_is_present():
         plugin.ensure_present(client, module)
 
     assert raised.value.values["changed"] is False
-    assert raised.value.values["notification_hub"]["status_summary"]["status"] == "REGISTERING"
+    assert raised.value.values["notification_hub"]["status_summary"]["status"] == status
     client.register_notification_hub.assert_not_called()
     require.assert_not_called()
 
@@ -145,25 +146,6 @@ def test_unlisted_inactive_or_deregistering_hub_is_already_absent(status):
 
     assert raised.value.values == {"changed": False, "state": "absent"}
     assert client.mock_calls == []
-    require.assert_not_called()
-
-
-def test_active_hub_does_not_require_register():
-    client = Mock()
-    module = FakeModule({"region": "us-east-1"})
-    active = {
-        "notificationHubRegion": "us-east-1",
-        "statusSummary": {"status": "ACTIVE"},
-    }
-    with (
-        patch.object(plugin, "list_notification_hubs", return_value=[active]),
-        patch.object(plugin, "require_client_methods") as require,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert not raised.value.values["changed"]
-    client.register_notification_hub.assert_not_called()
     require.assert_not_called()
 
 

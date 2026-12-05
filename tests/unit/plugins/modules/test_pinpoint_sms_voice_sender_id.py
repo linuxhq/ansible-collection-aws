@@ -293,10 +293,14 @@ def test_deletion_protection_change(check_mode):
     client = model_mock_client("pinpoint-sms-voice-v2")
     client.update_sender_id.return_value = dict(described(DeletionProtectionEnabled=True), ResponseMetadata={})
     module = FakeModule(params(deletion_protection_enabled=True), check_mode=check_mode, client=client)
-    result, require, _paginate = run(module, describe=described(MessagingLimits={"RateLimits": {"SMS": 1}}))
+    result, require, _paginate = run(
+        module, describe=described(MessageTypes=["Transactional"], MessagingLimits={"RateLimits": {"SMS": 1}})
+    )
 
     assert result.values["changed"] is True
     assert result.values["sender_id"]["deletion_protection_enabled"] is True
+    # Live: UpdateSenderId returns TRANSACTIONAL for a sender ID DescribeSenderIds reports as Transactional.
+    assert result.values["sender_id"]["message_types"] == ["TRANSACTIONAL"]
     # UpdateSenderId omits fields DescribeSenderIds returns, which are kept.
     assert result.values["sender_id"]["messaging_limits"] == {"rate_limits": {"sms": 1}}
     if check_mode:
@@ -455,19 +459,6 @@ def test_message_types_described_in_title_case_match(check_mode):
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_update_returns_message_types_in_the_update_response_case(check_mode):
-    # Live: UpdateSenderId returns TRANSACTIONAL for a sender ID DescribeSenderIds reports as Transactional.
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    client.update_sender_id.return_value = dict(described(DeletionProtectionEnabled=True), ResponseMetadata={})
-    module = FakeModule(params(deletion_protection_enabled=True), check_mode=check_mode, client=client)
-    result, _require, _paginate = run(module, describe=described(MessageTypes=["Transactional"]))
-
-    assert result.values["changed"] is True
-    assert result.values["sender_id"]["message_types"] == ["TRANSACTIONAL"]
-    assert result.values["sender_id"]["deletion_protection_enabled"] is True
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
 def test_tag_only_change_keeps_described_message_types(check_mode):
     # No UpdateSenderId call is made, so the described values are returned in both modes.
     client = model_mock_client("pinpoint-sms-voice-v2")
@@ -480,29 +471,19 @@ def test_tag_only_change_keeps_described_message_types(check_mode):
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_release_returns_message_types_in_the_release_response_case(check_mode):
-    # Live: ReleaseSenderId returns TRANSACTIONAL for a sender ID DescribeSenderIds reports as Transactional.
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    client.release_sender_id.return_value = dict(described(), ResponseMetadata={})
-    del client.release_sender_id.return_value["DeletionProtectionEnabled"]
-    module = FakeModule(params(state="absent"), check_mode=check_mode, client=client)
-    result, _require, _paginate = run(module, describe=described(MessageTypes=["Transactional"]))
-
-    assert result.values["changed"] is True
-    assert result.values["sender_id"]["message_types"] == ["TRANSACTIONAL"]
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
 def test_release(check_mode):
     client = model_mock_client("pinpoint-sms-voice-v2")
-    client.release_sender_id.return_value = dict(
-        described(),
-        ResponseMetadata={},
-    )
+    client.release_sender_id.return_value = dict(described(), ResponseMetadata={})
+    # ReleaseSenderIdResult has no DeletionProtectionEnabled member.
+    del client.release_sender_id.return_value["DeletionProtectionEnabled"]
     module = FakeModule(params(state="absent"), check_mode=check_mode, client=client)
-    result, _require, _paginate = run(module, describe=described(MessagingLimits={"RateLimits": {"SMS": 1}}))
+    result, _require, _paginate = run(
+        module, describe=described(MessageTypes=["Transactional"], MessagingLimits={"RateLimits": {"SMS": 1}})
+    )
 
     assert result.values["changed"] is True
+    # Live: ReleaseSenderId returns TRANSACTIONAL for a sender ID DescribeSenderIds reports as Transactional.
+    assert result.values["sender_id"]["message_types"] == ["TRANSACTIONAL"]
     assert result.values["sender_id"]["sender_id"] == "EXAMPLE"
     assert result.values["sender_id"]["sender_id_arn"] == ARN
     if check_mode:

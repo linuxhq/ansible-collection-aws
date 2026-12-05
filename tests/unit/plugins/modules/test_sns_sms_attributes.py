@@ -60,15 +60,6 @@ def test_zero_sampling_rate_is_sent():
     )
 
 
-def test_partial_update_preserves_unmanaged_attributes():
-    client = Mock()
-    client.get_sms_attributes.return_value = {"attributes": {"DefaultSenderID": "old", "MonthlySpendLimit": "100"}}
-    result, _require = run(FakeModule(params(default_sender_id="new"), client=client))
-
-    client.set_sms_attributes.assert_called_once_with(attributes={"DefaultSenderID": "new"}, aws_retry=True)
-    assert result.values["attributes"]["monthly_spend_limit"] == "100"
-
-
 def test_matching_attributes_are_unchanged():
     client = Mock()
     client.get_sms_attributes.return_value = {"attributes": {"DeliveryStatusSuccessSamplingRate": "10"}}
@@ -81,10 +72,11 @@ def test_matching_attributes_are_unchanged():
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_only_differing_attributes_are_sent(check_mode):
     client = Mock()
+    # DefaultSMSType is omitted, so it is neither sent nor dropped from the result.
     client.get_sms_attributes.side_effect = [
-        {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "1"}},
+        {"attributes": {"DefaultSMSType": "Promotional", "DefaultSenderID": "same", "MonthlySpendLimit": "1"}},
         # Live: SNS returns the spend limit as it was sent.
-        {"attributes": {"DefaultSenderID": "same", "MonthlySpendLimit": "25"}},
+        {"attributes": {"DefaultSMSType": "Promotional", "DefaultSenderID": "same", "MonthlySpendLimit": "25"}},
     ]
     module = FakeModule(
         params(default_sender_id="same", monthly_spend_limit="25"), client=client, check_mode=check_mode
@@ -92,7 +84,7 @@ def test_only_differing_attributes_are_sent(check_mode):
     result, _require = run(module)
 
     assert result.values == {
-        "attributes": {"default_sender_id": "same", "monthly_spend_limit": "25"},
+        "attributes": {"default_sender_id": "same", "default_sms_type": "Promotional", "monthly_spend_limit": "25"},
         "changed": True,
     }
     if check_mode:

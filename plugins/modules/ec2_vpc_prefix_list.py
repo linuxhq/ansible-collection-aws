@@ -924,11 +924,10 @@ def get_customer_managed_prefix_list_by_name(client, module, owner_id, changed=F
 
 
 def comparable_prefix_list(prefix_list):
-    normalized = boto3_resource_to_ansible_dict(prefix_list, transform_tags=False, force_tags=False)
     return {
-        "address_family": normalized.get("address_family"),
-        "max_entries": normalized.get("max_entries"),
-        "prefix_list_name": normalized.get("prefix_list_name"),
+        "address_family": prefix_list.get("AddressFamily"),
+        "max_entries": prefix_list.get("MaxEntries"),
+        "prefix_list_name": prefix_list.get("PrefixListName"),
     }
 
 
