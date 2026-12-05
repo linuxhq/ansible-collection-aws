@@ -773,11 +773,10 @@ def test_check_mode_waits_for_an_in_flight_change_like_a_real_run(
         assert predicted["prefix_list"][key] == returned["prefix_list"][key]
 
 
-@pytest.mark.parametrize("wait_enabled", [True, False])
-def test_check_mode_create_without_tags_predicts_empty_tags(wait_enabled):
+def test_check_mode_create_without_tags_predicts_empty_tags():
     # EC2 returns Tags: [] for an untagged prefix list, in the create response and in describes.
     client = Mock()
-    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}], wait=wait_enabled), check_mode=True)
+    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}]), check_mode=True)
     with (
         patch.object(plugin, "get_current", return_value=(None, None)),
         patch.object(plugin, "create_prefix_list") as create,

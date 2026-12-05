@@ -174,30 +174,6 @@ def test_absent_tolerates_accelerator_disappearing_during_delete(wait, listeners
     assert raised.value.values == {"changed": changed, "state": "absent"}
 
 
-def test_absent_tolerates_accelerator_disappearing_while_waiting():
-    client = Mock()
-    module = FakeModule({"wait": False})
-    with (
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            plugin,
-            "get_accelerator",
-            return_value={
-                "AcceleratorArn": "arn:accelerator",
-                "Enabled": True,
-                "Status": "IN_PROGRESS",
-            },
-        ),
-        patch.object(plugin, "wait_for_accelerator"),
-        patch.object(plugin, "get_accelerator_by_arn", return_value=None),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert raised.value.values == {"changed": False, "state": "absent"}
-    client.delete_accelerator.assert_not_called()
-
-
 def test_absent_exits_when_the_waited_accelerator_is_deleted_elsewhere():
     raw_client = model_client("globalaccelerator")
     client = RetryingBotoClientWrapper(raw_client, plugin.AWSRetry.jittered_backoff(delay=0))

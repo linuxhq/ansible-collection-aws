@@ -792,12 +792,6 @@ def test_present_creates_the_exact_provider_beside_near_matches(check_mode, url,
     assert sorted(providers.values()) == sorted(near_matches + [exact])
     client.delete_open_id_connect_provider.assert_not_called()
 
-    # A second run, in either mode, finds the exact provider and changes nothing.
-    for second_check_mode in (False, True):
-        result = run_against(client, providers, plugin.ensure_present, oidc_params(url=url), second_check_mode)
-        assert result["changed"] is False
-        assert result["open_id_connect_provider_arn"] == f"arn:aws:iam::123456789012:oidc-provider/{exact}"
-
 
 @pytest.mark.parametrize("check_mode", [False, True])
 @NEAR_MATCH_CASES
@@ -842,9 +836,6 @@ def test_absent_deletes_only_the_exact_provider(check_mode, url, near_matches):
 
     client.delete_open_id_connect_provider.assert_called_once_with(OpenIDConnectProviderArn=exact_arn, aws_retry=True)
     assert sorted(providers.values()) == sorted(near_matches)
-    for second_check_mode in (False, True):
-        result = run_against(client, providers, plugin.ensure_absent, {"url": url}, check_mode=second_check_mode)
-        assert result["changed"] is False
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

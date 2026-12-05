@@ -677,15 +677,9 @@ def test_lookup_skips_shared_and_aws_owned_rules():
     owned = existing_rule()
     shared = existing_rule(Id="rslvr-rr-shared", ShareStatus="SHARED_WITH_ME", OwnerId="210987654321")
     aws_owned = existing_rule(Id="rslvr-autodefined-rr-1", OwnerId="Route 53 Resolver")
-    with patch.object(plugin, "query_list", return_value=[shared, owned, aws_owned]):
-        assert plugin.get_resolver_rule_by_name(Mock(), FakeModule(rule_params()))["Id"] == "rslvr-rr-1"
-
-
-def test_present_lookup_returns_the_listed_rule_without_further_calls():
     client = Mock()
-    listed = existing_rule()
-    with patch.object(plugin, "query_list", return_value=[listed]):
-        assert plugin.get_resolver_rule_by_name(client, FakeModule(rule_params())) == listed
+    with patch.object(plugin, "query_list", return_value=[shared, owned, aws_owned]):
+        assert plugin.get_resolver_rule_by_name(client, FakeModule(rule_params())) == owned
 
     assert client.mock_calls == []
 
@@ -1225,29 +1219,6 @@ def test_create_with_an_empty_server_name_indication_returns_the_stored_target(c
         ]
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("wait", [False, True])
-def test_create_without_tags_returns_tags_only_when_waiting(check_mode, wait):
-    client = Mock()
-    client.create_resolver_rule.return_value = {"ResolverRule": created_rule()}
-    module = FakeModule(rule_params(wait=wait), check_mode=check_mode)
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=None),
-        patch.object(plugin, "wait_for_resolver_rule_status", return_value=created_rule()),
-        patch.object(route53_resolver_utils, "query_list", return_value=[]),
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, module)
-
-    rule = result.value.values["resolver_rule"]
-    assert result.value.values["changed"] is True
-    assert client.create_resolver_rule.call_count == (0 if check_mode else 1)
-    if wait:
-        assert rule["tags"] == {}
-    else:
-        assert "tags" not in rule
-
-
 @pytest.mark.parametrize("wait", [False, True])
 def test_check_mode_create_predicts_the_status_a_real_run_returns(wait):
     # Live, CreateResolverRule returns the new rule COMPLETE and NOT_SHARED, and a waited create reads the same.
@@ -1267,6 +1238,11 @@ def test_check_mode_create_predicts_the_status_a_real_run_returns(wait):
         assert client.create_resolver_rule.call_count == (0 if check_mode else 1)
         assert wait_for_status.call_count == (1 if wait and not check_mode else 0)
         results[check_mode] = result.value.values["resolver_rule"]
+        # An untagged rule returns tags only when the create is waited for.
+        if wait:
+            assert results[check_mode]["tags"] == {}
+        else:
+            assert "tags" not in results[check_mode]
 
     for field, expected in (("share_status", "NOT_SHARED"), ("status", "COMPLETE")):
         assert results[True][field] == results[False][field] == expected
