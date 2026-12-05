@@ -1016,9 +1016,7 @@ def ensure_present(client, module):
 
                         current_route_changed = True
                         action = "create" if current_route is None else "replace"
-                        method_name = (
-                            "create_transit_gateway_route" if current_route is None else "replace_transit_gateway_route"
-                        )
+                        method_name = f"{action}_transit_gateway_route"
                         require_client_methods(
                             module,
                             client,

@@ -47,11 +47,17 @@ def described(**overrides):
 
 
 def run(module, describe=None, tags=None):
-    """Run main with DescribeSenderIds answering describe and ListTagsForResource answering tags."""
+    """Run main with DescribeSenderIds answering describe and ListTagsForResource answering tags.
+
+    Live: DescribeSenderIds answers ResourceNotFoundException for a sender ID that does not exist.
+    """
+    if describe is None:
+        describe = sdk_error("ResourceNotFoundException", "DescribeSenderIds")
+
     if isinstance(describe, Exception):
         query = {"side_effect": describe}
     else:
-        query = {"return_value": {"SenderIds": [describe] if describe else []}}
+        query = {"return_value": {"SenderIds": [describe]}}
 
     module._client.list_tags_for_resource.return_value = {"Tags": tags or []}
     with (

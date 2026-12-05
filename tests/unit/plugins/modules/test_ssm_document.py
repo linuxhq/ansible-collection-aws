@@ -127,10 +127,9 @@ def test_content_is_sent_compared_and_returned_unchanged():
     assert json.loads(client.create_document.call_args.kwargs["Content"]) == content
     assert result.values["document"]["content"] == content
 
-    result, _wait, _get = run_present(
-        Mock(), FakeModule(params(content=content)), [document(content), document(content)]
-    )
+    result, _wait, get_document = run_present(Mock(), FakeModule(params(content=content)), [document(content)])
     assert not result.values["changed"]
+    assert get_document.call_count == 1
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -202,7 +201,7 @@ def test_default_version_promotes_matching_latest_without_duplicate_update():
     client = Mock()
     current = document({"schemaVersion": "1.2"})
     latest = document({"schemaVersion": "2.2"}, DocumentVersion="2")
-    run_present(client, FakeModule(params(document_version="$DEFAULT")), [current, latest, latest])
+    run_present(client, FakeModule(params(document_version="$DEFAULT")), [current, latest])
 
     client.update_document.assert_not_called()
     client.update_document_default_version.assert_called_once_with(DocumentVersion="2", Name="example", aws_retry=True)
@@ -232,7 +231,7 @@ def test_identical_boolean_and_number_content_is_unchanged(flag):
     client = Mock()
     current = document(automation_content(flag), DocumentType="Automation")
     module = FakeModule(params(content=automation_content(flag), document_type="Automation"))
-    result, _wait, _get = run_present(client, module, [current, current])
+    result, _wait, _get = run_present(client, module, [current])
 
     assert not result.values["changed"]
     client.update_document.assert_not_called()
@@ -269,9 +268,10 @@ def test_default_version_waits_for_a_transitional_latest_before_promoting():
     creating = document({"schemaVersion": "2.2"}, DocumentVersion="2", Status="Creating")
     active = dict(creating, Status="Active")
     module = FakeModule(params(document_version="$DEFAULT"))
-    _result, wait_for_document, get_document = run_present(client, module, [current, creating, active, active])
+    _result, wait_for_document, get_document = run_present(client, module, [current, creating, active])
 
     wait_for_document.assert_called_once_with(client, module, "active", "2", fail_on_failed=False, deadline=ANY)
+    assert get_document.call_count == 3
     assert get_document.call_args_list[2].kwargs["document_version"] == "$LATEST"
     client.update_document.assert_not_called()
     client.update_document_default_version.assert_called_once_with(DocumentVersion="2", Name="example", aws_retry=True)
@@ -289,14 +289,14 @@ def test_default_version_fails_on_a_failed_latest_with_the_requested_content():
     client.update_document_default_version.assert_not_called()
 
 
-def test_default_version_promotion_purges_tags_after_a_stale_refresh():
+def test_default_version_promotion_purges_tags():
     client = Mock()
     current = document({"schemaVersion": "1.2"}, Tags=[{"Key": "Old", "Value": "1"}])
     latest = document({"schemaVersion": "2.2"}, DocumentVersion="2")
     result, _wait, _get = run_present(
         client,
         FakeModule(params(document_version="$DEFAULT", tags={"Name": "example"})),
-        [current, latest, current],
+        [current, latest],
     )
 
     client.update_document_default_version.assert_called_once_with(DocumentVersion="2", Name="example", aws_retry=True)
@@ -474,11 +474,12 @@ def test_transitional_document_is_waited_on_before_comparing(status):
         described(DefaultVersion="1", DocumentVersion="1", Status=status, Tags=[]),
         described(DefaultVersion="1", DocumentVersion="1", Tags=[{"Key": "Name", "Value": "example"}]),
     ]
-    result, wait_for_document, _get = run_present(
-        Mock(), FakeModule(params(tags={"Name": "example"})), [settling, active, active], description=descriptions
+    result, wait_for_document, get_document = run_present(
+        Mock(), FakeModule(params(tags={"Name": "example"})), [settling, active], description=descriptions
     )
 
     assert not result.values["changed"]
+    assert get_document.call_count == 2
     assert result.values["document"]["tags"] == {"Name": "example"}
     assert wait_for_document.call_args_list[0].args[2:] == ("active", "1")
 
@@ -797,7 +798,7 @@ def test_get_document_reports_a_missing_document_version():
 def test_default_version_check_mode_predicts_the_promoted_latest_version():
     current = document({"schemaVersion": "1.2"})
     latest = document({"schemaVersion": "2.2"}, DocumentVersion="2")
-    real, _wait, _get = run_present(Mock(), FakeModule(params(document_version="$DEFAULT")), [current, latest, latest])
+    real, _wait, _get = run_present(Mock(), FakeModule(params(document_version="$DEFAULT")), [current, latest])
     client = Mock()
     predicted, _wait, _get = run_present(
         client, FakeModule(params(document_version="$DEFAULT"), check_mode=True), [current, latest]
@@ -1226,9 +1227,7 @@ def test_existing_document_still_accepts_blank_tag_keys(check_mode):
     # Live: AddTagsToResource accepts a whitespace-only key, and ListTagsForResource returns it as sent.
     client = Mock()
     current = document({"schemaVersion": "2.2"}, Tags=[])
-    result, _wait, _get = run_present(
-        client, FakeModule(params(tags={" ": "x"}), check_mode=check_mode), [current, current]
-    )
+    result, _wait, _get = run_present(client, FakeModule(params(tags={" ": "x"}), check_mode=check_mode), [current])
 
     assert result.values["changed"] is True
     assert result.values["document"]["tags"] == {" ": "x"}

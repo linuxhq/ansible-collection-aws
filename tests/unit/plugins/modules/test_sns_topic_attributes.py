@@ -56,7 +56,7 @@ def test_missing_topic_fails_in_check_mode():
 
 
 def test_report_only_mode_does_not_require_set_method():
-    client = client_with({})
+    client = client_with({"TopicArn": "arn:topic"})
     module = FakeModule({"kms_master_key_id": None, "topic_arn": "arn:topic"}, client=client)
     result, require_client_methods = run(module)
 
@@ -95,7 +95,8 @@ def test_all_topic_attributes_are_returned_snake_cased():
     }
 
 
-def test_result_is_read_again_after_setting_the_attribute():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_result_is_read_again_only_after_setting_the_attribute(check_mode):
     client = Mock(
         get_topic_attributes=Mock(
             side_effect=[
@@ -105,29 +106,25 @@ def test_result_is_read_again_after_setting_the_attribute():
             ]
         )
     )
-    result, _require = run(FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, client=client))
+    result, _require = run(
+        FakeModule(
+            {"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, check_mode=check_mode, client=client
+        )
+    )
 
     assert result.values == {
         "attributes": {"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"},
         "changed": True,
         "topic_arn": "arn:topic",
     }
-    client.set_topic_attributes.assert_called_once_with(
-        AttributeName="KmsMasterKeyId", AttributeValue="alias/aws/sns", TopicArn="arn:topic", aws_retry=True
-    )
-    assert client.get_topic_attributes.call_count == 2
+    if check_mode:
+        client.set_topic_attributes.assert_not_called()
+    else:
+        client.set_topic_attributes.assert_called_once_with(
+            AttributeName="KmsMasterKeyId", AttributeValue="alias/aws/sns", TopicArn="arn:topic", aws_retry=True
+        )
 
-
-def test_check_mode_predicts_the_attribute_without_reading_again():
-    client = client_with({"TopicArn": "arn:topic"})
-    result, _require = run(
-        FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, check_mode=True, client=client)
-    )
-
-    assert result.values["changed"] is True
-    assert result.values["attributes"] == {"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}
-    client.set_topic_attributes.assert_not_called()
-    assert client.get_topic_attributes.call_count == 1
+    assert client.get_topic_attributes.call_count == (1 if check_mode else 2)
 
 
 def test_check_mode_omits_the_key_when_disabling_encryption():
@@ -144,7 +141,7 @@ def test_check_mode_omits_the_key_when_disabling_encryption():
 
 def test_read_failure_after_setting_the_attribute_reports_changed():
     error = sdk_error()
-    client = Mock(get_topic_attributes=Mock(side_effect=[{"Attributes": {}}, error]))
+    client = Mock(get_topic_attributes=Mock(side_effect=[{"Attributes": {"TopicArn": "arn:topic"}}, error]))
     result, _require = run(FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, client=client))
 
     assert isinstance(result, ModuleFail)
@@ -155,7 +152,7 @@ def test_read_failure_after_setting_the_attribute_reports_changed():
 
 def test_set_failure_reports_unchanged():
     error = sdk_error()
-    client = client_with({})
+    client = client_with({"TopicArn": "arn:topic"})
     client.set_topic_attributes.side_effect = error
     result, _require = run(FakeModule({"kms_master_key_id": "alias/aws/sns", "topic_arn": "arn:topic"}, client=client))
 

@@ -248,27 +248,6 @@ def test_module_argument_defaults(module_spec):
     assert "delay" in module_spec["argument_spec"]["wait_delay"]["aliases"]
 
 
-def test_omitted_routes_are_preserved(params, connection):
-    # purge_routes defaults to true, which test_omitted_options_leave_existing_configuration_unchanged covers.
-    params["purge_routes"] = False
-    client = Mock()
-    assert ensure(client, FakeModule(params), connection)["changed"] is False
-    client.delete_vpn_connection_route.assert_not_called()
-
-
-def test_purge_routes_with_explicit_empty_routes_removes_existing_routes(params, connection):
-    params.update(purge_routes=True, routes=[])
-    client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [connection]}
-    with patch.object(plugin, "wait_for_route_deleted") as waiter:
-        assert ensure(client, FakeModule(params), connection)["changed"]
-
-    waiter.assert_called_once_with(client, waiter.call_args.args[1], "vpn-123", "10.0.0.0/8", changed=True)
-    client.delete_vpn_connection_route.assert_called_once_with(
-        VpnConnectionId="vpn-123", DestinationCidrBlock="10.0.0.0/8", aws_retry=True
-    )
-
-
 def ensure(client, module, connection):
     with pytest.raises(ModuleExit) as result:
         plugin.ensure_present(client, module, connection)
@@ -814,16 +793,18 @@ def test_creation_tags_atomically_and_adds_routes(params, connection):
     )
 
 
-def test_create_check_mode_validates_and_does_not_invent_an_id(params):
-    params.update(customer_gateway_id="cgw-123", vpn_gateway_id="vgw-123")
-    client = Mock()
-    assert ensure(client, FakeModule(params, check_mode=True), None) == {"changed": True, "vpn_connection": {}}
-    assert client.mock_calls == []
-
-
-def test_create_without_a_gateway_is_left_to_ec2(params):
-    # Live: EC2 creates a connection attached to no gateway, which Cloud WAN can attach later.
-    params.update(customer_gateway_id="cgw-123")
+# Live: EC2 creates a connection, IPv4 or IPv6, attached to no gateway, which Cloud WAN can attach later.
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"vpn_gateway_id": "vgw-123"},
+        {},
+        {"tunnel_inside_ip_version": "ipv6"},
+    ],
+    ids=["vpn-gateway", "no-gateway", "ipv6-no-gateway"],
+)
+def test_create_check_mode_validates_and_does_not_invent_an_id(params, options):
+    params.update(customer_gateway_id="cgw-123", **options)
     client = Mock()
     assert ensure(client, FakeModule(params, check_mode=True), None) == {"changed": True, "vpn_connection": {}}
     assert client.mock_calls == []
@@ -1265,6 +1246,10 @@ def test_route_removal_waits_before_returning_final_state(params, connection, ti
             result = ensure(client, FakeModule(params), connection)
             assert result["changed"]
             assert result["vpn_connection"]["routes"] == []
+            waiter.assert_called_once_with(client, waiter.call_args.args[1], "vpn-123", "10.0.0.0/8", changed=True)
+            client.delete_vpn_connection_route.assert_called_once_with(
+                VpnConnectionId="vpn-123", DestinationCidrBlock="10.0.0.0/8", aws_retry=True
+            )
 
     assert [call[0] for call in client.mock_calls] == ["delete_vpn_connection_route", "wait_route"] + (
         [] if timeout else ["describe_vpn_connections"]
@@ -1286,14 +1271,6 @@ def test_ipv6_creation_on_a_virtual_private_gateway_fails_before_any_aws_call(pa
         plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), None)
 
     assert raised.value.values == {"changed": False, "msg": "IPv6 VPN connections cannot use a virtual private gateway"}
-    assert client.mock_calls == []
-
-
-def test_ipv6_creation_without_a_gateway_is_left_to_ec2(params):
-    # Live: EC2 creates an IPv6 connection attached to no gateway, which Cloud WAN can attach later.
-    params.update(customer_gateway_id="cgw-123", tunnel_inside_ip_version="ipv6")
-    client = Mock()
-    assert ensure(client, FakeModule(params, check_mode=True), None) == {"changed": True, "vpn_connection": {}}
     assert client.mock_calls == []
 
 

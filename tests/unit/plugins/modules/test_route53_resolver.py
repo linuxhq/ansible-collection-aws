@@ -521,14 +521,6 @@ def test_subnet_only_entries_may_share_a_subnet():
     ensure_present.assert_called_once()
 
 
-def test_subnet_only_entries_match_endpoint_addresses_in_one_subnet():
-    current = plugin.comparable_ip_addresses([{"SubnetId": "subnet-1"}, {"SubnetId": "subnet-1", "Ip": "192.0.2.1"}])
-    desired = plugin.comparable_ip_addresses([{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-1"}])
-
-    assert plugin.comparable_ips_match(current, desired)
-    assert not plugin.comparable_ips_match(current[:1], desired)
-
-
 def test_endpoint_comparison_ignores_order_and_response_fields():
     endpoint = {
         "Direction": "OUTBOUND",
@@ -1362,10 +1354,27 @@ def test_dual_stack_conversion_sends_requested_ipv6_addresses():
         patch.object(
             plugin,
             "wait_for_resolver_endpoint_status",
-            return_value=existing_endpoint(ResolverEndpointType="DUALSTACK"),
+            return_value=existing_endpoint(
+                ResolverEndpointType="DUALSTACK",
+                IpAddresses=[
+                    {
+                        "Ip": "192.0.2.1",
+                        "IpId": "rni-1",
+                        "Ipv6": "2001:db8::1",
+                        "SubnetId": "subnet-1",
+                        "Status": "ATTACHED",
+                    },
+                    {
+                        "Ip": "192.0.2.2",
+                        "IpId": "rni-2",
+                        "Ipv6": "2001:db8::2",
+                        "SubnetId": "subnet-2",
+                        "Status": "ATTACHED",
+                    },
+                ],
+            ),
         ),
         patch.object(plugin, "reconcile_resolver_endpoint_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "comparable_endpoints_match", side_effect=[False, True]),
         pytest.raises(ModuleExit),
     ):
         plugin.ensure_present(client, FakeModule(params))

@@ -78,18 +78,6 @@ def test_wait_message_names_the_target_state(state):
     )
 
 
-def test_wait_fails_with_status_message_when_association_failed():
-    client = Mock()
-    client.get_resolver_rule_association.return_value = {
-        "ResolverRuleAssociation": dict(ASSOCIATION, Status="FAILED", StatusMessage="VPC is gone")
-    }
-    with patch.object(plugin, "custom_waiter"), patch.object(plugin, "run_waiter"), pytest.raises(ModuleFail) as raised:
-        plugin.wait_for_resolver_rule_association_status(client, FakeModule(params()), "rslvr-rrassoc-1", "complete")
-
-    assert raised.value.values["msg"] == "AWS Route53 Resolver rule association main failed: VPC is gone"
-    assert raised.value.values["resolver_rule_association"]["status"] == "FAILED"
-
-
 def test_wait_returns_failed_association_when_allowed():
     client = Mock()
     client.get_resolver_rule_association.return_value = {"ResolverRuleAssociation": dict(ASSOCIATION, Status="FAILED")}
@@ -331,6 +319,7 @@ def test_association_that_fails_after_creation_reports_changed():
 
     assert raised.value.values["changed"] is True
     assert raised.value.values["msg"] == "AWS Route53 Resolver rule association main failed: VPC is gone"
+    assert raised.value.values["resolver_rule_association"]["status"] == "FAILED"
 
 
 @pytest.mark.parametrize("state", ["absent", "present"])

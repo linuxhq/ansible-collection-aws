@@ -85,20 +85,13 @@ def lookup_params(**overrides):
     return values
 
 
-@pytest.mark.parametrize("option", ["id", "name"])
-def test_list_resource_summaries_treats_an_empty_identifier_as_omitted(option):
-    summaries = [{"Id": "id-1", "Name": "main"}, {"Id": "id-2", "Name": "other"}]
-    module = FakeModule(lookup_params(**{option: ""}))
-    with patch.object(wafv2, "query_list", return_value=summaries):
-        assert wafv2.list_resource_summaries(Mock(), module, "list_ip_sets", "IPSets", "IP sets", "REGIONAL") == (
-            summaries
-        )
-
-
 @pytest.mark.parametrize(
     ("overrides", "expected"),
     [
         ({}, [{"Id": "id-1", "Name": "main"}, {"Id": "id-2", "Name": "other"}]),
+        # An empty identifier is treated as omitted.
+        ({"id": ""}, [{"Id": "id-1", "Name": "main"}, {"Id": "id-2", "Name": "other"}]),
+        ({"name": ""}, [{"Id": "id-1", "Name": "main"}, {"Id": "id-2", "Name": "other"}]),
         ({"id": "id-2"}, [{"Id": "id-2", "Name": "other"}]),
         ({"name": "main"}, [{"Id": "id-1", "Name": "main"}]),
         ({"name": "missing"}, []),

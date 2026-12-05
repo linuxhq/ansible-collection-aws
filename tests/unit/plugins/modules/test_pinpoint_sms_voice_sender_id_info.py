@@ -133,23 +133,6 @@ def test_sender_ids_are_described_one_at_a_time_and_missing_ones_omitted():
     }
 
 
-def test_only_missing_sender_ids_return_empty_results():
-    module = FakeModule(params(sender_ids=[{"sender_id": "MISSING", "iso_country_code": "DE"}]))
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            side_effect=sdk_error("ResourceNotFoundException", "DescribeSenderIds"),
-        ),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["sender_ids"] == []
-
-
 SHARED_ARN = "arn:aws:sms-voice:us-east-1:210987654321:sender-id/EXAMPLE/DE"
 
 

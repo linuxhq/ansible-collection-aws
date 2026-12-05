@@ -212,8 +212,7 @@ def pool_is_deleting(client, module, pool_id):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to describe Pinpoint SMS Voice V2 pool {pool_id}")
 
-    pools = response.get("Pools", [])
-    return not pools or pools[0]["Status"] == "DELETING"
+    return response["Pools"][0]["Status"] == "DELETING"
 
 
 def describe_each(client, module, operation, result_key, request, id_key, describe):
@@ -273,4 +272,4 @@ def list_tags(client, module, arn, resource, changed=False, missing_ok=False):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, changed=changed, msg=msg)
 
-    return response.get("Tags", [])
+    return response["Tags"]

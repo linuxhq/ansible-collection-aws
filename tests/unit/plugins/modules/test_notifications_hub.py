@@ -105,30 +105,6 @@ def test_registering_hub_is_deregistered_without_last_active_guard():
     client.deregister_notification_hub.assert_called_once_with(notificationHubRegion="us-east-1", aws_retry=True)
 
 
-def test_inactive_hub_is_registered_again():
-    client = Mock(register_notification_hub=Mock(return_value={"notificationHubRegion": "us-east-1"}))
-    module = FakeModule({"region": "us-east-1"})
-    inactive = {
-        "notificationHubRegion": "us-east-1",
-        "statusSummary": {"status": "INACTIVE"},
-    }
-    with (
-        patch.object(plugin, "list_notification_hubs", return_value=[inactive]),
-        patch.object(plugin, "require_client_methods") as require,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"]
-    client.register_notification_hub.assert_called_once_with(notificationHubRegion="us-east-1")
-    require.assert_called_once_with(
-        module,
-        client,
-        "Notifications",
-        {"register_notification_hub": ("notificationHubRegion",)},
-    )
-
-
 @pytest.mark.parametrize("status", [None, "INACTIVE", "DEREGISTERING"])
 def test_unlisted_inactive_or_deregistering_hub_is_already_absent(status):
     client = Mock()
@@ -263,15 +239,26 @@ def test_check_mode_register_predicts_the_registered_hub(listed):
     results = {}
     for check_mode in (False, True):
         client = Mock(register_notification_hub=Mock(return_value=dict(registered)))
+        module = FakeModule({"region": "us-east-2"}, check_mode=check_mode)
         with (
             patch.object(plugin, "list_notification_hubs", return_value=listed),
-            patch.object(plugin, "require_client_methods"),
+            patch.object(plugin, "require_client_methods") as require,
             pytest.raises(ModuleExit) as raised,
         ):
-            plugin.ensure_present(client, FakeModule({"region": "us-east-2"}, check_mode=check_mode))
+            plugin.ensure_present(client, module)
 
         assert raised.value.values["changed"] is True
-        assert client.register_notification_hub.called is not check_mode
+        if check_mode:
+            client.register_notification_hub.assert_not_called()
+        else:
+            client.register_notification_hub.assert_called_once_with(notificationHubRegion="us-east-2")
+            require.assert_called_once_with(
+                module,
+                client,
+                "Notifications",
+                {"register_notification_hub": ("notificationHubRegion",)},
+            )
+
         results[check_mode] = raised.value.values["notification_hub"]
 
     # AWS assigns the timestamps, so check mode cannot predict them.

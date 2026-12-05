@@ -39,15 +39,6 @@ def test_missing_adjusted_and_default_quota_returns_empty():
     assert result["quota"] == {}
 
 
-def test_context_id_is_forwarded_to_service_quotas():
-    client = Mock(
-        get_service_quota=Mock(return_value={"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "arn:context"}}})
-    )
-    run(FakeModule({"context_id": "arn:context", "quota_code": "L-1", "service_code": "ec2"}, client=client))
-
-    assert client.get_service_quota.call_args.kwargs["ContextId"] == "arn:context"
-
-
 def test_empty_context_id_fails_before_any_aws_call():
     # An empty context ID would otherwise return the account-level quota for a resource-level lookup.
     client = Mock()
@@ -73,4 +64,5 @@ def test_context_without_applied_value_returns_the_resource_scope_quota():
     result = run(FakeModule({"context_id": "arn:context", "quota_code": "L-1", "service_code": "ec2"}, client=client))
 
     assert result["quota"] == {"value": 25.0, "quota_context": {"context_scope": "RESOURCE", "context_id": "*"}}
+    assert client.get_service_quota.call_args_list[0].kwargs["ContextId"] == "arn:context"
     client.get_aws_default_service_quota.assert_not_called()

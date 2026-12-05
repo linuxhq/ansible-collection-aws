@@ -131,25 +131,50 @@ def test_new_logging_configuration_is_put_after_the_web_acl_is_found(check_mode)
     }
 
 
-def test_check_mode_predicts_the_stored_configuration_a_put_returns():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_destination_update_preserves_unmanaged_logging_settings(check_mode):
+    client = Mock()
     current = {
         "LogDestinationConfigs": ["arn:old"],
         "LogScope": "CUSTOMER",
         "LogType": "WAF_LOGS",
         "LoggingFilter": {"DefaultBehavior": "KEEP", "Filters": []},
         "ManagedByFirewallManager": False,
+        "RedactedFields": [{"Method": {}}],
         "ResourceArn": ARN,
     }
-    stored = dict(current, LogDestinationConfigs=["arn:new"])
-    results = {}
-    for check_mode in (False, True):
-        client = Mock()
-        client.put_logging_configuration.return_value = {"LoggingConfiguration": stored}
-        results[check_mode] = run_present(
-            client, FakeModule(params(log_destination_configs=["arn:new"]), check_mode=check_mode), current
-        ).values
+    client.put_logging_configuration.return_value = {
+        "LoggingConfiguration": dict(current, LogDestinationConfigs=["arn:new"])
+    }
+    result = run_present(
+        client, FakeModule(params(log_destination_configs=["arn:new"]), check_mode=check_mode), current
+    )
 
-    assert results[True] == results[False]
+    assert result.values["changed"] is True
+    # Check mode predicts the stored configuration a put returns.
+    assert result.values["logging_configuration"] == {
+        "log_destination_configs": ["arn:new"],
+        "log_scope": "CUSTOMER",
+        "log_type": "WAF_LOGS",
+        "logging_filter": {"default_behavior": "KEEP", "filters": []},
+        "managed_by_firewall_manager": False,
+        "redacted_fields": [{"method": {}}],
+        "resource_arn": ARN,
+    }
+    if check_mode:
+        client.put_logging_configuration.assert_not_called()
+    else:
+        client.put_logging_configuration.assert_called_once_with(
+            LoggingConfiguration={
+                "LogDestinationConfigs": ["arn:new"],
+                "LogScope": "CUSTOMER",
+                "LogType": "WAF_LOGS",
+                "LoggingFilter": {"DefaultBehavior": "KEEP", "Filters": []},
+                "RedactedFields": [{"Method": {}}],
+                "ResourceArn": ARN,
+            },
+            aws_retry=True,
+        )
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -169,32 +194,6 @@ def test_existing_logging_configuration_skips_the_web_acl_lookup():
 
     assert not result.values["changed"]
     client.get_web_acl.assert_not_called()
-
-
-def test_destination_update_preserves_unmanaged_logging_settings():
-    client = Mock()
-    current = {
-        "LogDestinationConfigs": ["arn:old"],
-        "LoggingFilter": {"DefaultBehavior": "KEEP", "Filters": []},
-        "RedactedFields": [{"Method": {}}],
-        "ResourceArn": ARN,
-    }
-    client.put_logging_configuration.return_value = {
-        "LoggingConfiguration": dict(current, LogDestinationConfigs=["arn:new"])
-    }
-    result = run_present(client, FakeModule(params(log_destination_configs=["arn:new"])), current)
-
-    assert result.values["changed"]
-    assert result.values["logging_configuration"]["log_destination_configs"] == ["arn:new"]
-    client.put_logging_configuration.assert_called_once_with(
-        LoggingConfiguration={
-            "LogDestinationConfigs": ["arn:new"],
-            "LoggingFilter": {"DefaultBehavior": "KEEP", "Filters": []},
-            "RedactedFields": [{"Method": {}}],
-            "ResourceArn": ARN,
-        },
-        aws_retry=True,
-    )
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

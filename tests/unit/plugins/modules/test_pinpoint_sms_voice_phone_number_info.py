@@ -95,31 +95,6 @@ def test_missing_ids_are_omitted_from_results():
     assert raised.value.values["changed"] is False
 
 
-def test_only_missing_ids_return_empty_results():
-    missing = pinpoint_sms_voice.ClientError(
-        {"Error": {"Code": "ResourceNotFoundException", "Message": "missing"}},
-        "DescribePhoneNumbers",
-    )
-    module = FakeModule(
-        {
-            "filters": None,
-            "max_results": None,
-            "owner": None,
-            "phone_number_ids": ["phone-missing"],
-        }
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", side_effect=missing),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["phone_number_ids"] == []
-    assert raised.value.values["phone_numbers"] == []
-
-
 def test_id_lookup_fails_on_other_errors():
     denied = pinpoint_sms_voice.ClientError(
         {"Error": {"Code": "AccessDeniedException", "Message": "denied"}},
