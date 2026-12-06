@@ -968,9 +968,10 @@ def test_description_change_is_one_addition_without_removal():
     wait.assert_not_called()
 
 
-def test_max_entries_headroom_avoids_resizing():
+@pytest.mark.parametrize("max_entries", [None, 10], ids=["omitted", "explicit"])
+def test_max_entries_headroom_avoids_resizing(max_entries):
     client = Mock()
-    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}], max_entries=10))
+    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}], max_entries=max_entries))
     current = prefix_list(MaxEntries=10)
     with (
         patch.object(plugin, "get_current", return_value=(current, [{"Cidr": "10.0.0.0/8"}])),
@@ -1150,22 +1151,6 @@ def test_omitted_max_entries_never_shrinks_an_existing_prefix_list():
     assert result.value.values["changed"] is False
     assert result.value.values["prefix_list"]["max_entries"] == 10
     modify.assert_not_called()
-
-
-def test_omitted_max_entries_keeps_headroom_when_entries_change():
-    client = Mock()
-    module = FakeModule(present_params([{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}]))
-    current = prefix_list(MaxEntries=10)
-    with (
-        patch.object(plugin, "get_current", return_value=(current, [{"Cidr": "10.0.0.0/8"}])),
-        patch.object(plugin, "modify_prefix_list", return_value=prefix_list(MaxEntries=10, Version=2)) as modify,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module, OWNER)
-
-    modify.assert_called_once_with(
-        client, module, current, changed=False, add_entries=[{"cidr": "192.0.2.0/24"}], remove_entries=None
-    )
 
 
 def test_omitted_max_entries_grows_an_existing_prefix_list_to_fit_entries():

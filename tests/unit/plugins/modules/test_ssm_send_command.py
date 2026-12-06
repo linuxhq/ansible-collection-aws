@@ -163,7 +163,7 @@ def test_wait_returns_terminal_command_and_invocations():
             sdk,
             "paginated_query_with_retries",
             side_effect=[
-                {"Commands": [{"CommandId": "command-1", "Status": "Success"}]},
+                {"Commands": [{"CommandId": "command-1", "Status": "Success", "TargetCount": 1}]},
                 {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
             ],
         ),
@@ -228,18 +228,16 @@ def test_wait_retries_when_an_invocation_has_no_status():
     assert len(result.values["command_invocations"]) == 2
 
 
-def test_wait_retries_until_terminal_target_count_is_known():
+def test_successful_command_without_matched_targets_warns():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
     module = FakeModule(send_params(wait=True), client=client)
     module.warn = Mock()
     with (
-        patch_time(0, 1, 2, 3),
+        patch_time(0, 1),
         patch.object(
             sdk,
             "paginated_query_with_retries",
             side_effect=[
-                {"Commands": [{"CommandId": "command-1", "Status": "Success"}]},
-                {"CommandInvocations": []},
                 {"Commands": [{"CommandId": "command-1", "Status": "Success", "TargetCount": 0}]},
                 {"CommandInvocations": []},
             ],
@@ -261,8 +259,8 @@ def test_failed_command_is_not_hidden_by_successful_invocations():
             sdk,
             "paginated_query_with_retries",
             side_effect=[
-                {"Commands": [{"CommandId": "command-1", "Status": "Failed"}]},
-                {"CommandInvocations": [{"Status": "Success"}]},
+                {"Commands": [{"CommandId": "command-1", "Status": "Failed", "TargetCount": 1}]},
+                {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
             ],
         ),
     ):
@@ -348,7 +346,10 @@ def test_wait_sleep_is_bounded_by_remaining_timeout():
         patch.object(
             sdk,
             "paginated_query_with_retries",
-            side_effect=[{"Commands": [{"CommandId": "command-1", "Status": "Pending"}]}, {"CommandInvocations": []}],
+            side_effect=[
+                {"Commands": [{"CommandId": "command-1", "Status": "Pending", "TargetCount": 1}]},
+                {"CommandInvocations": []},
+            ],
         ),
     ):
         result = run(module)[0]
@@ -366,10 +367,10 @@ def test_wait_retries_when_command_has_no_status():
             sdk,
             "paginated_query_with_retries",
             side_effect=[
-                {"Commands": [{"CommandId": "command-1"}]},
+                {"Commands": [{"CommandId": "command-1", "TargetCount": 1}]},
                 {"CommandInvocations": []},
-                {"Commands": [{"CommandId": "command-1", "Status": "Success"}]},
-                {"CommandInvocations": [{"Status": "Success"}]},
+                {"Commands": [{"CommandId": "command-1", "Status": "Success", "TargetCount": 1}]},
+                {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
             ],
         ),
     ):

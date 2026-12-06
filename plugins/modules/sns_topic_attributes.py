@@ -167,7 +167,7 @@ def get_topic_attributes(client, module, topic_arn, changed=False):
             msg=f"Unable to get AWS Simple Notification Service topic attributes for {topic_arn}",
         )
 
-    return response.get("Attributes", {})
+    return response["Attributes"]
 
 
 def main():

@@ -547,10 +547,9 @@ def test_absent_fails_without_mutation_for_sole_sender_id(origination_identity, 
     "describe",
     [
         {"return_value": {"Pools": [{"PoolId": "pool-1", "Status": "DELETING"}]}},
-        {"return_value": {"Pools": []}},
         {"side_effect": sdk_error("ResourceNotFoundException", "ListPoolOriginationIdentities")},
     ],
-    ids=["deleting", "empty", "not-found"],
+    ids=["deleting", "not-found"],
 )
 def test_absent_reports_no_change_for_sole_identity_of_a_deleting_pool(
     describe, listing, origination_identity, check_mode

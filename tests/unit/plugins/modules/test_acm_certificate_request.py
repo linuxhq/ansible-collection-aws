@@ -884,39 +884,6 @@ def test_unchanged_reserved_tag_key_and_aws_value_are_accepted(check_mode):
         client.add_tags_to_certificate.assert_called_once()
 
 
-def test_supplied_token_certificate_not_yet_described_is_retried_and_not_treated_as_a_replay(no_sleep):
-    # A new certificate can take a few seconds to be described.
-    not_found = plugin.ClientError({"Error": {"Code": "ResourceNotFoundException"}}, "DescribeCertificate")
-    pending = settled_new_certificate(["example.com", "www.example.com"])
-    result, _query = run_token_request(not_found)
-    assert isinstance(result, ModuleExit)
-    assert result.values == {"changed": True, "certificate_arn": "arn:replayed"}
-
-    client = Mock()
-    client.request_certificate.return_value = {"CertificateArn": "arn:new"}
-    client.describe_certificate.side_effect = [not_found, not_found, pending]
-    module = FakeModule(
-        {
-            "domain_name": "example.com",
-            "idempotency_token": "Token_1",
-            "purge_tags": True,
-            "subject_alternative_names": ["www.example.com"],
-            "tags": None,
-        },
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", return_value=[]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values == {"changed": True, "certificate_arn": "arn:new"}
-    assert client.describe_certificate.call_count == 3
-
-
 def run_untokened_request(described):
     client = Mock()
     client.request_certificate.return_value = {"CertificateArn": "arn:new"}

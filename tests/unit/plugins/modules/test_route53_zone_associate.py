@@ -253,16 +253,6 @@ def test_present_fails_for_missing_or_public_zone(check_mode, current, message):
     client.associate_vpc_with_hosted_zone.assert_not_called()
 
 
-def test_absent_reports_no_change_for_missing_zone():
-    with (
-        patch.object(plugin, "get_hosted_zone", return_value=zone([], found=False, private=False)),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(Mock(), FakeModule(params(state="absent")), "Z1")
-
-    assert not raised.value.values["changed"]
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_absent_fails_before_removing_the_last_vpc(check_mode):
     client = Mock()

@@ -334,7 +334,8 @@ def test_deleting_a_missing_listener_is_tolerated():
     ],
 )
 def test_null_identifiers_fail_before_any_aws_call(params, message):
-    # Some ansible-core versions let an explicit null past required_if and required_one_of; the module checks the value.
+    # required_if and required_one_of count only supplied keys, so an explicit null passes them; fail as if it
+    # were omitted.
     module = FakeModule(dict(params, idempotency_token=None, ip_addresses=None, listeners=None, tags=None))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
