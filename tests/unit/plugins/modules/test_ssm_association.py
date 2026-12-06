@@ -330,6 +330,22 @@ def test_update_fails_when_describe_never_returns_the_new_version(sleep):
     assert sleep.call_count == 1
 
 
+def test_update_fails_when_the_association_is_deleted_before_reporting_the_new_version(sleep):
+    client = Mock(
+        update_association=Mock(return_value={"AssociationDescription": current_association(AssociationVersion="2")}),
+    )
+    client.describe_association.side_effect = ClientError(
+        {"Error": {"Code": "AssociationDoesNotExist", "Message": "gone"}}, "DescribeAssociation"
+    )
+    result = run_present(client, FakeModule(params(schedule_expression="rate(2 hours)")), current_association())
+
+    assert result.values == {
+        "changed": True,
+        "msg": "AWS Systems Manager association association-1 was deleted before it reported version 2",
+    }
+    sleep.assert_not_called()
+
+
 def test_describe_failure_after_update_reports_changed():
     client = Mock(
         update_association=Mock(return_value={"AssociationDescription": current_association(AssociationVersion="2")})
@@ -399,26 +415,22 @@ def test_multiple_associations_suggest_association_name_only_when_unset(associat
     assert result.values["msg"] == msg
 
 
-def test_association_name_requires_sdk_support_on_create():
-    _result, require_client_methods = run_main(FakeModule(params(association_name="weekly"), client=Mock()), [])
-
-    assert "AssociationName" in require_client_methods.call_args.args[3]["create_association"]
-
-
 @pytest.mark.parametrize(
-    ("overrides", "sent"),
+    ("overrides", "created", "sent"),
     [
-        ({}, ("ScheduleExpression", "Targets")),
-        ({"schedule_expression": None}, ("Targets",)),
-        ({"targets": None}, ("ScheduleExpression",)),
-        ({"schedule_expression": None, "targets": None}, ()),
+        ({}, (), ("ScheduleExpression", "Targets")),
+        ({"schedule_expression": None}, (), ("Targets",)),
+        ({"targets": None}, (), ("ScheduleExpression",)),
+        ({"schedule_expression": None, "targets": None}, (), ()),
+        # Only a create sends AssociationName.
+        ({"association_name": "weekly"}, ("AssociationName",), ("ScheduleExpression", "Targets")),
     ],
 )
-def test_create_and_update_check_only_the_options_they_send(overrides, sent):
+def test_create_and_update_check_only_the_options_they_send(overrides, created, sent):
     _result, require_client_methods = run_main(FakeModule(params(**overrides), client=Mock()), [])
 
     methods = require_client_methods.call_args.args[3]
-    assert methods["create_association"] == ("Name",) + sent
+    assert methods["create_association"] == ("Name",) + created + sent
     assert methods["update_association"] == ("AssociationId",) + sent
 
 

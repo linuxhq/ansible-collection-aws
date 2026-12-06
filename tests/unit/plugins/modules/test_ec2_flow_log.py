@@ -19,7 +19,7 @@ ROLE_ARN = "arn:aws:iam::123456789012:role/flow-logs"
 
 def test_sdk_validation_matches_flow_log_requests():
     params = present_params(log_destination_type=None, log_destination=None, tags={})
-    module = Mock(params=params, client=Mock(return_value=Mock()))
+    module = FakeModule(params, client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
@@ -1876,7 +1876,17 @@ def test_replacement_keeps_the_tag_field_specifications_of_a_kept_log_format(che
 def test_replacement_without_tag_field_specifications_sends_and_predicts_none(specifications, check_mode):
     client = Mock()
     replaced = dict(OLD_FLOW_LOG, LogFormat="${version}", TagFieldSpecifications=specifications)
-    result = run_present(client, FakeModule(present_params(), check_mode=check_mode), [replaced])
+    client.create_flow_logs.return_value = {"FlowLogIds": ["fl-new"]}
+    client.delete_flow_logs.return_value = {}
+    with (
+        patch.object(plugin, "get_flow_logs", return_value=[replaced]),
+        patch.object(plugin, "query_list", return_value=[{"FlowLogId": "fl-new", "ResourceId": "vpc-1"}]),
+        patch.object(plugin, "require_client_methods") as require_methods,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_present(client, FakeModule(present_params(), check_mode=check_mode))
+
+    result = raised.value.values
 
     if check_mode:
         assert result["flow_logs"][0]["log_format"] == "${version}"
@@ -1884,6 +1894,12 @@ def test_replacement_without_tag_field_specifications_sends_and_predicts_none(sp
     else:
         assert client.create_flow_logs.call_args.kwargs["LogFormat"] == "${version}"
         assert "TagFieldSpecifications" not in client.create_flow_logs.call_args.kwargs
+        create_check = [
+            call.args[3]["create_flow_logs"]
+            for call in require_methods.call_args_list
+            if "create_flow_logs" in call.args[3]
+        ]
+        assert "TagFieldSpecifications" not in create_check[0]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1940,26 +1956,6 @@ def test_replacements_with_different_tag_field_specifications_are_created_in_sep
     ]
     assert len(create_check) == 1
     assert "TagFieldSpecifications" in create_check[0]
-
-
-def test_tag_field_specifications_are_not_checked_when_none_are_sent():
-    client = Mock()
-    client.create_flow_logs.return_value = {"FlowLogIds": ["fl-new"]}
-    client.delete_flow_logs.return_value = {}
-    with (
-        patch.object(plugin, "get_flow_logs", return_value=[dict(OLD_FLOW_LOG, LogFormat="${version}")]),
-        patch.object(plugin, "query_list", return_value=[]),
-        patch.object(plugin, "require_client_methods") as require_methods,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, FakeModule(present_params()))
-
-    create_check = [
-        call.args[3]["create_flow_logs"]
-        for call in require_methods.call_args_list
-        if "create_flow_logs" in call.args[3]
-    ]
-    assert "TagFieldSpecifications" not in create_check[0]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

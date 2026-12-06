@@ -161,21 +161,46 @@ def test_absent_does_not_validate_unused_routes():
     ensure_absent.assert_called_once_with(None, module)
 
 
-def test_name_lookup_gates_only_describe_parameters():
+def attachment_route(cidr, attachment_id):
+    return {"destination_cidr_block": cidr, "state": "present", "transit_gateway_attachment_id": attachment_id}
+
+
+BY_ID = {"describe_transit_gateway_route_tables": ("NextToken", "TransitGatewayRouteTableIds")}
+SEARCH = {"search_transit_gateway_routes": ("Filters", "MaxResults", "NextToken", "TransitGatewayRouteTableId")}
+BLACKHOLE_ROUTE = {"blackhole": True, "destination_cidr_block": "10.0.0.0/8", "state": "present"}
+
+
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [
+        (
+            {
+                "name": "main",
+                "purge_routes": False,
+                "transit_gateway_id": "tgw-1",
+                "transit_gateway_route_table_id": None,
+            },
+            {"describe_transit_gateway_route_tables": ("Filters", "NextToken", "TransitGatewayRouteTableIds")},
+        ),
+        # Routes are searched only when they will be reconciled.
+        ({"purge_routes": True, "routes": None}, BY_ID),
+        ({"purge_routes": False, "routes": []}, BY_ID),
+        ({"purge_routes": True, "routes": []}, dict(BY_ID, **SEARCH)),
+        ({"purge_routes": False, "routes": [BLACKHOLE_ROUTE]}, dict(BY_ID, **SEARCH)),
+        # Attachments are described only when present routes name them.
+        (
+            {"purge_routes": False, "routes": [dict(attachment_route("10.0.0.0/8", "tgw-attach-1"), state="absent")]},
+            dict(BY_ID, **SEARCH),
+        ),
+        (
+            {"purge_routes": False, "routes": [attachment_route("10.0.0.0/8", "tgw-attach-1")]},
+            dict(BY_ID, **SEARCH, describe_transit_gateway_attachments=("Filters", "NextToken")),
+        ),
+    ],
+)
+def test_main_checks_only_the_methods_the_request_uses(overrides, expected):
     client = Mock()
-    module = FakeModule(
-        {
-            "name": "main",
-            "purge_routes": False,
-            "purge_tags": True,
-            "routes": None,
-            "state": "present",
-            "tags": None,
-            "transit_gateway_id": "tgw-1",
-            "transit_gateway_route_table_id": None,
-        },
-        client=client,
-    )
+    module = FakeModule(present_params(**overrides), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_positive_wait_bounds"),
@@ -184,18 +209,7 @@ def test_name_lookup_gates_only_describe_parameters():
     ):
         plugin.main()
 
-    require_methods.assert_called_once_with(
-        module,
-        client,
-        "EC2",
-        {
-            "describe_transit_gateway_route_tables": (
-                "Filters",
-                "NextToken",
-                "TransitGatewayRouteTableIds",
-            )
-        },
-    )
+    require_methods.assert_called_once_with(module, client, "EC2", expected)
 
 
 def without_next_token(parameters):
@@ -241,29 +255,6 @@ def test_unsupported_route_search_fails_before_any_write(overrides, found):
     }
     client.create_tags.assert_not_called()
     client.create_transit_gateway_route_table.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "routes, purge_routes, searched",
-    [
-        (None, True, False),
-        ([], False, False),
-        ([], True, True),
-        ([{"blackhole": True, "destination_cidr_block": "10.0.0.0/8", "state": "present"}], False, True),
-    ],
-)
-def test_route_search_support_is_checked_only_when_routes_will_be_searched(routes, purge_routes, searched):
-    client = Mock()
-    module = FakeModule(present_params(purge_routes=purge_routes, routes=routes), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require_methods,
-        patch.object(plugin, "ensure_present"),
-    ):
-        plugin.main()
-
-    require_methods.assert_called_once()
-    assert ("search_transit_gateway_routes" in require_methods.call_args.args[3]) is searched
 
 
 def identifier_params(state, **identifiers):
@@ -860,6 +851,7 @@ def test_purge_skips_prefix_list_references():
         plugin.ensure_present(client, module)
 
     assert raised.value.values["changed"]
+    assert raised.value.values["routes"] == []
     remove.assert_called_once_with(
         client, module, "tgw-rtb-1", "192.0.2.0/24", stale_route, changed=False, deadline=ANY
     )
@@ -1147,23 +1139,6 @@ def test_purge_routes_is_ignored_without_routes():
 
     assert result.value.values["changed"] is False
     assert "routes" not in result.value.values
-
-
-def test_empty_routes_purge_every_static_route():
-    module = FakeModule(present_params(routes=[]))
-    table = {"State": "available", "TransitGatewayRouteTableId": "tgw-rtb-1"}
-    stale = {"DestinationCidrBlock": "192.0.2.0/24", "State": "active", "Type": "static"}
-    with (
-        patch.object(plugin, "find_route_table", return_value=table),
-        patch.object(plugin, "static_routes", return_value=[stale]),
-        patch.object(plugin, "ensure_route_absent", return_value=(True, None)) as remove,
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(Mock(), module)
-
-    assert result.value.values["changed"] is True
-    assert result.value.values["routes"] == []
-    remove.assert_called_once_with(ANY, module, "tgw-rtb-1", "192.0.2.0/24", stale, changed=False, deadline=ANY)
 
 
 def test_route_table_id_must_belong_to_transit_gateway():
@@ -1841,10 +1816,6 @@ def test_reserved_tag_keys_fail_before_any_write(key, check_mode):
     client.delete_tags.assert_not_called()
 
 
-def attachment_route(cidr, attachment_id):
-    return {"destination_cidr_block": cidr, "state": "present", "transit_gateway_attachment_id": attachment_id}
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize(
     "overrides, found",
@@ -2006,31 +1977,6 @@ def test_route_attachment_lookup_is_batched_by_filter_value_limit():
 
     # Live: DescribeTransitGatewayAttachments returns FilterLimitExceeded for 101 filter values.
     assert [len(call.kwargs["Filters"][0]["Values"]) for call in queried.call_args_list] == [100, 100, 1]
-
-
-@pytest.mark.parametrize(
-    "routes, checked",
-    [
-        (None, False),
-        ([{"blackhole": True, "destination_cidr_block": "10.0.0.0/8", "state": "present"}], False),
-        ([dict(attachment_route("10.0.0.0/8", "tgw-attach-1"), state="absent")], False),
-        ([attachment_route("10.0.0.0/8", "tgw-attach-1")], True),
-    ],
-)
-def test_attachment_lookup_support_is_checked_only_when_routes_name_attachments(routes, checked):
-    client = Mock()
-    module = FakeModule(present_params(purge_routes=False, routes=routes), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require_methods,
-        patch.object(plugin, "ensure_present"),
-    ):
-        plugin.main()
-
-    methods = require_methods.call_args.args[3]
-    assert ("describe_transit_gateway_attachments" in methods) is checked
-    if checked:
-        assert methods["describe_transit_gateway_attachments"] == ("Filters", "NextToken")
 
 
 def test_name_with_backslash_is_found_by_its_escaped_filter_and_not_recreated():

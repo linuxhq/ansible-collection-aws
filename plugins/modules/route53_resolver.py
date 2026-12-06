@@ -796,7 +796,7 @@ def ensure_present(client, module, deadline=None):
             endpoint.update(
                 {
                     field: value
-                    for field, value in UNMANAGED_ENDPOINT_CREATION_DEFAULTS.get(desired["direction"], {}).items()
+                    for field, value in UNMANAGED_ENDPOINT_CREATION_DEFAULTS[desired["direction"]].items()
                     if field in modeled_fields
                 }
             )

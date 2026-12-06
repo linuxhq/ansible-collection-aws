@@ -14,4 +14,4 @@ def get_sms_attributes(client, module, changed=False, **request):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, changed=changed, msg="Unable to get AWS Simple Notification Service SMS attributes")
 
-    return response.get("attributes", {})
+    return response["attributes"]

@@ -125,15 +125,16 @@ def test_max_results_is_sent_to_the_query():
 
 
 def test_pricing_client_uses_the_selected_region():
-    module = Mock(
-        params=params(filters=[{"field": "instanceType", "type": "TERM_MATCH", "value": "t3.micro"}]),
+    module = FakeModule(
+        params(filters=[{"field": "instanceType", "type": "TERM_MATCH", "value": "t3.micro"}]),
         region="eu-central-1",
-        client=Mock(return_value=Mock()),
     )
+    module.client = Mock(return_value=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "paginated_query_with_retries", return_value={"FormatVersion": "aws_v1", "PriceList": []}),
+        pytest.raises(ModuleExit),
     ):
         plugin.main()
 

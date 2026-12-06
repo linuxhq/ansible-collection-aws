@@ -3,7 +3,7 @@ from unittest.mock import ANY, Mock, call, patch
 
 import pytest
 
-from ansible_collections.linuxhq.aws.plugins.module_utils import pinpoint_sms_voice, sdk
+from ansible_collections.linuxhq.aws.plugins.module_utils import pinpoint_sms_voice
 from ansible_collections.linuxhq.aws.plugins.modules import pinpoint_sms_voice_phone_pool as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
@@ -12,6 +12,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    failing_query,
     model_mock_client,
     sdk_error,
 )
@@ -39,9 +40,50 @@ def test_documented_returns_cover_the_sdk_shape(shape_name):
     assert_documents_shape(documented_returns(plugin)["pool"]["contains"], "pinpoint-sms-voice-v2", shape_name)
 
 
-def test_optional_create_parameters_are_not_gated_when_omitted():
+POOL_LOOKUP = {
+    "list_pool_origination_identities": ("PoolId", "NextToken"),
+    "list_tags_for_resource": ("ResourceArn",),
+}
+CREATE = ("MessageType", "OriginationIdentity", "Tags")
+
+
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [
+        # Optional create parameters are not checked when omitted.
+        (
+            {"iso_country_code": None, "origination_identity": "sender-1"},
+            dict(POOL_LOOKUP, describe_pools=("PoolIds", "NextToken", "Owner"), create_pool=CREATE),
+        ),
+        (
+            {"deletion_protection_enabled": True},
+            dict(
+                POOL_LOOKUP,
+                describe_pools=("PoolIds", "NextToken", "Owner"),
+                create_pool=CREATE + ("DeletionProtectionEnabled", "IsoCountryCode"),
+                update_pool=("DeletionProtectionEnabled", "PoolId"),
+            ),
+        ),
+        # An existing pool given by pool_id is described by PoolIds and never created.
+        (
+            {"iso_country_code": None, "origination_identity": None, "pool_id": "pool-1"},
+            dict(POOL_LOOKUP, describe_pools=("PoolIds", "NextToken"), tag_resource=("ResourceArn", "Tags")),
+        ),
+        # Only deletion_protection_enabled updates a pool.
+        (
+            {"deletion_protection_enabled": True, "pool_id": "pool-1"},
+            dict(
+                POOL_LOOKUP,
+                describe_pools=("PoolIds", "NextToken"),
+                tag_resource=("ResourceArn", "Tags"),
+                update_pool=("DeletionProtectionEnabled", "PoolId"),
+            ),
+        ),
+    ],
+)
+def test_present_checks_only_the_methods_it_can_send(overrides, expected):
     client = Mock()
-    module = FakeModule(main_params(iso_country_code=None, origination_identity="sender-1"), client=client)
+    module = FakeModule(main_params(**overrides), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
@@ -49,15 +91,7 @@ def test_optional_create_parameters_are_not_gated_when_omitted():
     ):
         plugin.main()
 
-    methods = require.call_args.args[3]
-    assert methods["describe_pools"] == ("PoolIds", "NextToken", "Owner")
-    assert methods["list_pool_origination_identities"] == ("PoolId", "NextToken")
-    assert methods["create_pool"] == (
-        "MessageType",
-        "OriginationIdentity",
-        "Tags",
-    )
-    assert "tag_resource" not in methods
+    require.assert_called_once_with(module, client, "Pinpoint SMS Voice V2", expected)
 
 
 def test_omitted_deletion_protection_leaves_an_existing_pool_unchanged():
@@ -1033,19 +1067,6 @@ def test_delete_failure_reports_whether_deletion_protection_was_disabled(deletio
     assert client.update_pool.called is changed
 
 
-def test_pool_id_search_paths_gate_describe_by_pool_ids():
-    client = Mock()
-    module = FakeModule(main_params(iso_country_code=None, origination_identity=None, pool_id="pool-1"), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "ensure_present"),
-    ):
-        plugin.main()
-
-    assert require.call_args.args[3]["describe_pools"] == ("PoolIds", "NextToken")
-
-
 POOL_ARN = "arn:aws:sms-voice:us-east-1:111111111111:pool/pool-1"
 
 
@@ -1544,9 +1565,7 @@ def test_absent_fails_before_disabling_protection_of_a_pool_that_notify_configur
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(
-            sdk, "paginated_query_with_retries", return_value={"NotifyConfigurations": configurations}
-        ) as query,
+        patch.object(plugin, "query_list", return_value=configurations) as query,
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_absent(client, module)
@@ -1561,7 +1580,12 @@ def test_absent_fails_before_disabling_protection_of_a_pool_that_notify_configur
         "pool_id": "pool-1",
     }
     query.assert_called_once_with(
-        client, "describe_notify_configurations", Filters=[{"Name": "default-pool", "Values": ["pool-1"]}]
+        module,
+        client,
+        "describe_notify_configurations",
+        "NotifyConfigurations",
+        "Unable to describe Pinpoint SMS Voice V2 notify configurations for pool pool-1",
+        Filters=[{"Name": "default-pool", "Values": ["pool-1"]}],
     )
     client.update_pool.assert_not_called()
     client.delete_pool.assert_not_called()
@@ -1574,7 +1598,7 @@ def test_absent_deletes_a_protected_pool_without_notify_configurations(supported
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(sdk, "paginated_query_with_retries", return_value={"NotifyConfigurations": []}) as query,
+        patch.object(plugin, "query_list", return_value=[]) as query,
         patch.object(plugin, "wait_for_pool_active", return_value=active_pool(DeletionProtectionEnabled=False)),
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1582,7 +1606,18 @@ def test_absent_deletes_a_protected_pool_without_notify_configurations(supported
 
     assert raised.value.values["changed"] is True
     # Old botocore cannot describe notify configurations, so the delete proceeds without the check.
-    assert query.called is supported
+    if supported:
+        query.assert_called_once_with(
+            module,
+            client,
+            "describe_notify_configurations",
+            "NotifyConfigurations",
+            "Unable to describe Pinpoint SMS Voice V2 notify configurations for pool pool-1",
+            Filters=[{"Name": "default-pool", "Values": ["pool-1"]}],
+        )
+    else:
+        query.assert_not_called()
+
     client.update_pool.assert_called_once_with(PoolId="pool-1", DeletionProtectionEnabled=False, aws_retry=True)
     client.delete_pool.assert_called_once_with(PoolId="pool-1", aws_retry=True)
 
@@ -1595,9 +1630,7 @@ def test_absent_leaves_the_notify_configuration_conflict_of_an_unprotected_pool_
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=False)]),
         patch.object(
-            sdk,
-            "paginated_query_with_retries",
-            return_value={"NotifyConfigurations": [{"NotifyConfigurationId": "notify-1", "PoolId": "pool-1"}]},
+            plugin, "query_list", return_value=[{"NotifyConfigurationId": "notify-1", "PoolId": "pool-1"}]
         ) as query,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -1611,14 +1644,11 @@ def test_absent_leaves_the_notify_configuration_conflict_of_an_unprotected_pool_
 
 def test_notify_configuration_lookup_failure_names_the_pool():
     client = notify_client()
-    denied = plugin.ClientError(
-        {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "DescribeNotifyConfigurations"
-    )
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(sdk, "paginated_query_with_retries", side_effect=denied),
+        patch.object(plugin, "query_list", side_effect=failing_query) as query,
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_absent(client, module)
@@ -1627,6 +1657,14 @@ def test_notify_configuration_lookup_failure_names_the_pool():
         raised.value.values["msg"] == "Unable to describe Pinpoint SMS Voice V2 notify configurations for pool pool-1"
     )
     assert raised.value.values.get("changed", False) is False
+    query.assert_called_once_with(
+        module,
+        client,
+        "describe_notify_configurations",
+        "NotifyConfigurations",
+        "Unable to describe Pinpoint SMS Voice V2 notify configurations for pool pool-1",
+        Filters=[{"Name": "default-pool", "Values": ["pool-1"]}],
+    )
     client.update_pool.assert_not_called()
 
 
@@ -1777,23 +1815,6 @@ def test_absent_checks_the_sdk_methods_of_its_lookup(pool_id):
 
     assert require.call_args.args[3] == expected
     ensure_absent.assert_called_once_with(client, module)
-
-
-@pytest.mark.parametrize("deletion_protection_enabled", [False, True])
-@pytest.mark.parametrize("pool_id", [None, "pool-1"])
-def test_present_checks_only_the_pool_writes_it_can_send(pool_id, deletion_protection_enabled):
-    module = FakeModule(main_params(pool_id=pool_id, deletion_protection_enabled=deletion_protection_enabled or None))
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "ensure_present"),
-    ):
-        plugin.main()
-
-    methods = require.call_args.args[3]
-    # An existing pool given by pool_id is never created, and only deletion_protection_enabled updates a pool.
-    assert ("create_pool" in methods) is (pool_id is None)
-    assert ("update_pool" in methods) is deletion_protection_enabled
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

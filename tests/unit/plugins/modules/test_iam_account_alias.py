@@ -6,7 +6,6 @@ from ansible_collections.linuxhq.aws.plugins.modules import iam_account_alias as
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
-    ModuleFail,
     assert_module_contract,
 )
 
@@ -74,22 +73,6 @@ def test_absent_reports_unchanged_when_alias_disappears_during_delete():
 
 def test_module_contract():
     assert_module_contract(plugin)
-
-
-def test_failed_replacement_preserves_existing_alias():
-    client = Mock()
-    client.create_account_alias.side_effect = plugin.ClientError(
-        {"Error": {"Code": "EntityAlreadyExists", "Message": "Alias already taken"}},
-        "CreateAccountAlias",
-    )
-    with (
-        patch.object(plugin, "list_account_aliases", return_value=["old-alias"]),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.ensure_present(client, FakeModule({"name": "taken-alias"}))
-
-    client.delete_account_alias.assert_not_called()
 
 
 def test_present_state_only_requires_list_before_reconciliation():

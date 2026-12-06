@@ -326,7 +326,7 @@ def main():
     for result, connection in zip(results, connections):
         # camel_dict_to_snake_dict does not pass ignore_list to nested dictionaries, so this nested map of
         # user-defined parameter names is restored unchanged here.
-        oauth2 = (connection.get("AuthenticationConfiguration") or {}).get("OAuth2Properties") or {}
+        oauth2 = connection.get("AuthenticationConfiguration", {}).get("OAuth2Properties", {})
         if "TokenUrlParametersMap" in oauth2:
             result["authentication_configuration"]["o_auth2_properties"]["token_url_parameters_map"] = dict(
                 oauth2["TokenUrlParametersMap"]

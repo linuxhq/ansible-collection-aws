@@ -11,6 +11,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     assert_documents_shape,
     assert_module_contract,
     documented_returns,
+    failing_query,
     sdk_error,
 )
 
@@ -216,18 +217,11 @@ def test_repeated_sender_ids_are_described_once():
 
 
 def test_listing_error_is_reported():
-    client = Mock()
-    client.can_paginate.return_value = True
-    module = FakeModule(params(), client=client)
-    denied = pinpoint_sms_voice.ClientError(
-        {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "DescribeSenderIds"
-    )
+    module = FakeModule(params(), client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods"),
-        patch(
-            "ansible_collections.linuxhq.aws.plugins.module_utils.sdk.paginated_query_with_retries", side_effect=denied
-        ),
+        patch.object(plugin, "query_list", failing_query),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.main()

@@ -222,7 +222,7 @@ def get_queue(client, module, queue_url, read_tags=True):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to get AWS SQS queue {queue_url}")
 
-    queue = boto3_resource_to_ansible_dict(response.get("Attributes", {}), transform_tags=False, force_tags=False)
+    queue = boto3_resource_to_ansible_dict(response["Attributes"], transform_tags=False, force_tags=False)
 
     if read_tags:
         try:
