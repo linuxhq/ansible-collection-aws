@@ -202,7 +202,7 @@ document:
       type: str
     document_version:
       description: Document version.
-      returned: when available
+      returned: always
       type: str
     name:
       description: Document name.
@@ -689,12 +689,9 @@ def ensure_present(client, module):
             # A real update creates the version after the latest one, waits for it to become Active whatever O(wait)
             # is, promotes it, and returns it. The module sends no version name, so the new version has none. Live, the
             # returned creation date is that of the new version, which is not known yet.
-            latest_version = (latest if document_version == "$DEFAULT" else current).get("DocumentVersion")
-            if latest_version and latest_version.isdigit():
-                current["DocumentVersion"] = str(int(latest_version) + 1)
-            else:
-                current.pop("DocumentVersion", None)
-
+            current["DocumentVersion"] = str(
+                int((latest if document_version == "$DEFAULT" else current)["DocumentVersion"]) + 1
+            )
             current["Status"] = "Active"
             for field in ("CreatedDate", "StatusInformation", "VersionName"):
                 current.pop(field, None)

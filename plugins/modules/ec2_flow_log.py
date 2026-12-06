@@ -540,7 +540,7 @@ def replacement_settings(settings, replaced):
     effective = dict(kept, **settings)
     # Destination options apply only to S3, so they are kept only when both flow logs deliver to S3.
     if settings["log_destination_type"] == "s3" and replaced.get("LogDestinationType") == "s3":
-        destination_options = camel_dict_to_snake_dict(replaced.get("DestinationOptions") or {})
+        destination_options = camel_dict_to_snake_dict(replaced.get("DestinationOptions", {}))
         # Each supplied suboption replaces only its own kept value.
         destination_options.update(settings.get("destination_options", {}))
         if destination_options:
@@ -557,7 +557,7 @@ def matching_flow_logs(module, flow_logs, desired):
             continue
 
         normalized = boto3_resource_to_ansible_dict(flow_log, transform_tags=False, force_tags=False)
-        normalized["name"] = boto3_tag_list_to_ansible_dict(flow_log.get("Tags") or []).get("Name")
+        normalized["name"] = boto3_tag_list_to_ansible_dict(flow_log.get("Tags", [])).get("Name")
         comparable = {key: normalized.get(key) for key in desired}
         if "destination_options" in desired:
             current_destination_options = normalized.get("destination_options") or {}
@@ -635,7 +635,7 @@ def delete_flow_logs(client, module, flow_log_ids, changed=False):
         failed_flow_log_ids = {failure.get("ResourceId") for failure in failures}
         removed.extend(flow_log_id for flow_log_id in batch if flow_log_id not in failed_flow_log_ids)
         unsuccessful.extend(
-            failure for failure in failures if (failure.get("Error") or {}).get("Code") != "InvalidFlowLogId.NotFound"
+            failure for failure in failures if failure.get("Error", {}).get("Code") != "InvalidFlowLogId.NotFound"
         )
 
     if unsuccessful:
@@ -786,7 +786,7 @@ def ensure_present(client, module):
         for flow_log in superseded_flow_logs:
             if flow_log.get("ResourceId") == resource_id:
                 replaced = flow_log
-                replaced_tags.update(boto3_tag_list_to_ansible_dict(flow_log.get("Tags") or []))
+                replaced_tags.update(boto3_tag_list_to_ansible_dict(flow_log.get("Tags", [])))
                 # It also keeps the settings the task omits; as with tags, the last replaced flow log wins.
                 created_settings[resource_id] = replacement_settings(create_settings, flow_log)
 

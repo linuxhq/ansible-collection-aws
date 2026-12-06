@@ -70,6 +70,7 @@ def test_group_ids_are_matched_locally():
     )
 
     assert [group["group_id"] for group in result.values["placement_groups"]] == ["pg-2"]
+    assert result.values["placement_groups"][0]["tags"] == {"Team": "A"}
     assert "GroupIds" not in query_list.call_args.kwargs
     assert require_client_methods.call_args.args[3] == {"describe_placement_groups": ()}
 
@@ -116,12 +117,6 @@ def test_shared_group_describe_failure_names_the_group():
     result, _require, _query = run(FakeModule(params(group_ids=["pg-shared"]), client=client), [])
 
     assert result.values["msg"] == "Unable to describe EC2 placement group pg-shared"
-
-
-def test_tags_keep_their_case():
-    result, _require, _query = run(FakeModule(params(group_ids=["pg-2"]), client=Mock()), GROUPS)
-
-    assert result.values["placement_groups"][0]["tags"] == {"Team": "A"}
 
 
 def test_group_names_are_batched_with_the_other_filter_values():

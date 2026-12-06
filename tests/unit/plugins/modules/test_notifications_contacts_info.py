@@ -48,7 +48,7 @@ def test_arn_uses_get_and_loads_tags():
 
 
 def test_list_requires_pagination_parameters():
-    client = Mock(list_email_contacts=Mock(return_value={"emailContacts": []}))
+    client = Mock()
     module = FakeModule({"arn": None}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),

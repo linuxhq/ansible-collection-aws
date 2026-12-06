@@ -92,25 +92,6 @@ def test_get_queue_skips_a_queue_deleted_before_its_tags_are_read(code):
     assert plugin.get_queue(client, FakeModule({}), "https://sqs/queue") is None
 
 
-def test_get_queue_url_accepts_modeled_not_found_error():
-    client = Mock()
-    client.get_queue_url.side_effect = sdk_error("QueueDoesNotExist", "GetQueueUrl")
-    module = FakeModule(params(name="missing"), client=client)
-    result, require_client_methods = run(module)
-
-    assert result.values["queues"] == []
-    require_client_methods.assert_called_once_with(
-        module,
-        client,
-        "SQS",
-        {
-            "get_queue_attributes": ("AttributeNames", "QueueUrl"),
-            "list_queue_tags": ("QueueUrl",),
-            "get_queue_url": ("QueueName",),
-        },
-    )
-
-
 def service_module(owner, sqs, sts):
     module = FakeModule(params(name="main", queue_owner_aws_account_id=owner))
     module.client = Mock(side_effect=lambda service, **kwargs: {"sqs": sqs, "sts": sts}[service])
@@ -175,14 +156,26 @@ def test_unknown_caller_reads_tags_as_before(identity):
     assert services == ["sqs", "sts"]
 
 
-def test_missing_queue_with_owner_does_not_look_up_the_caller():
+@pytest.mark.parametrize("owner", [None, OTHER_ACCOUNT])
+def test_missing_named_queue_is_skipped_without_looking_up_the_caller(owner):
     sqs = Mock()
     sqs.get_queue_url.side_effect = sdk_error("QueueDoesNotExist", "GetQueueUrl")
     sts = Mock()
-    module = service_module(OTHER_ACCOUNT, sqs, sts)
-    result, _require = run(module)
+    module = service_module(owner, sqs, sts)
+    result, require_client_methods = run(module)
 
     assert result.values["queues"] == []
+    request = ("QueueName", "QueueOwnerAWSAccountId") if owner else ("QueueName",)
+    require_client_methods.assert_called_once_with(
+        module,
+        sqs,
+        "SQS",
+        {
+            "get_queue_attributes": ("AttributeNames", "QueueUrl"),
+            "list_queue_tags": ("QueueUrl",),
+            "get_queue_url": request,
+        },
+    )
     sts.get_caller_identity.assert_not_called()
     assert [call.args[0] for call in module.client.call_args_list] == ["sqs"]
 

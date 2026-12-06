@@ -218,8 +218,8 @@ def main():
             **request,
         ):
             # A group-name wildcard can match the same group in more than one batch.
-            group_id = placement_group.get("GroupId")
-            if group_id is not None and group_id in seen_group_ids:
+            group_id = placement_group["GroupId"]
+            if group_id in seen_group_ids:
                 continue
 
             seen_group_ids.add(group_id)
@@ -227,9 +227,9 @@ def main():
 
     if group_ids:
         placement_groups = [
-            placement_group for placement_group in placement_groups if placement_group.get("GroupId") in group_ids
+            placement_group for placement_group in placement_groups if placement_group["GroupId"] in group_ids
         ]
-        found_group_ids = {placement_group.get("GroupId") for placement_group in placement_groups}
+        found_group_ids = {placement_group["GroupId"] for placement_group in placement_groups}
         unmatched_group_ids = [group_id for group_id in group_ids if group_id not in found_group_ids]
 
         if unmatched_group_ids:
@@ -245,7 +245,7 @@ def main():
             for request in requests:
                 shared_groups = describe_placement_group_by_id(client, module, group_id, request)
                 matches = [
-                    placement_group for placement_group in shared_groups if placement_group.get("GroupId") == group_id
+                    placement_group for placement_group in shared_groups if placement_group["GroupId"] == group_id
                 ]
                 if matches:
                     placement_groups.extend(matches)

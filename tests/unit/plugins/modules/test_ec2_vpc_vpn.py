@@ -92,27 +92,6 @@ def test_route_waiter_fails_immediately_when_vpn_is_gone(params, target, vpn_sta
     sleep.assert_not_called()
 
 
-def test_available_route_waiter_times_out_on_persistent_deleted_target(params):
-    params.update(wait_delay=1, wait_timeout=1)
-    client = model_client("ec2")
-    describe = Mock(
-        return_value={
-            "VpnConnections": [
-                {"State": "available", "Routes": [{"DestinationCidrBlock": "10.0.0.0/8", "State": "deleted"}]}
-            ]
-        }
-    )
-    with (
-        patch.object(client, "describe_vpn_connections", describe),
-        patch("botocore.waiter.time.sleep") as sleep,
-        pytest.raises(ModuleFail, match="to become available"),
-    ):
-        plugin.wait_for_route_available(client, FakeModule(params), "vpn-123", "10.0.0.0/8")
-
-    assert describe.call_count == 2
-    sleep.assert_called_once_with(1)
-
-
 @pytest.mark.parametrize("with_pending", [True, False])
 def test_route_recreation_waits_through_stale_deleted_entry(params, with_pending):
     params.update(wait_delay=1, wait_timeout=2)
@@ -255,18 +234,6 @@ def ensure(client, module, connection):
     return result.value.values
 
 
-def test_results_return_generated_secrets_without_mutating_input(connection):
-    # Provider data is returned unmodified; callers protect it with task-level no_log.
-    original = deepcopy(connection)
-    result = plugin.boto3_resource_to_ansible_dict(connection)
-    assert result["customer_gateway_configuration"] == "<xml>EXAMPLE_GENERATED_SECRET</xml>"
-    assert [tunnel["pre_shared_key"] for tunnel in result["options"]["tunnel_options"]] == [
-        "EXAMPLE_GENERATED_SECRET",
-        "EXAMPLE_SECOND_SECRET",
-    ]
-    assert connection == original
-
-
 @pytest.mark.parametrize("check_mode", [True, False])
 def test_unchanged_connection_returns_secrets_ec2_returned(params, connection, check_mode):
     client = Mock()
@@ -279,16 +246,6 @@ def test_unchanged_connection_returns_secrets_ec2_returned(params, connection, c
         "EXAMPLE_SECOND_SECRET",
     ]
     assert result["vpn_connection"]["tags"]["OwnerTeam"] == "NetworkOps"
-
-
-def test_results_omit_a_key_ec2_does_not_return(connection):
-    # Live: EC2 omits PreSharedKey for a key stored in Secrets Manager; nothing is invented in its place.
-    del connection["CustomerGatewayConfiguration"]
-    connection["Options"]["TunnelOptions"][1].pop("PreSharedKey")
-    result = plugin.boto3_resource_to_ansible_dict(connection)
-    assert "customer_gateway_configuration" not in result
-    assert result["options"]["tunnel_options"][0]["pre_shared_key"] == "EXAMPLE_GENERATED_SECRET"
-    assert "pre_shared_key" not in result["options"]["tunnel_options"][1]
 
 
 @pytest.mark.parametrize("check_mode", [True, False])
@@ -1579,7 +1536,7 @@ def test_asymmetric_tunnels_converge_after_creation_order_differs(params, connec
     assert client.mock_calls == []
 
 
-@pytest.mark.parametrize("final_state", ["available", "pending", "missing"])
+@pytest.mark.parametrize("final_state", ["available", "pending", "deleted", "missing"])
 def test_route_availability_waiter_requires_requested_route(params, final_state):
     params.update(wait_delay=1, wait_timeout=1)
     client = model_client("ec2")

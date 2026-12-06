@@ -89,16 +89,25 @@ def test_wait_returns_failed_association_when_allowed():
     assert association["Status"] == "FAILED"
 
 
-@pytest.mark.parametrize("name", [None, "main"])
-def test_failed_association_is_replaced(name):
+@pytest.mark.parametrize(
+    ("current", "name", "sent_name"),
+    [
+        # An omitted name keeps the failed association's name.
+        (dict(ASSOCIATION, Status="FAILED"), None, "main"),
+        (dict(ASSOCIATION, Status="FAILED"), "main", "main"),
+        # A renamed association is replaced, and waited for deletion even when the final wait is disabled.
+        (dict(ASSOCIATION, Name="old-name", Status="OVERRIDDEN"), "new-name", "new-name"),
+    ],
+    ids=["failed-without-name", "failed", "renamed-overridden"],
+)
+def test_failed_association_is_replaced(current, name, sent_name):
     client = Mock()
     client.associate_resolver_rule.return_value = {
         "ResolverRuleAssociation": {"Id": "rslvr-rrassoc-2", "ResolverRuleId": "rslvr-rr-1", "VPCId": "vpc-1"}
     }
-    failed = dict(ASSOCIATION, Status="FAILED")
     module = FakeModule(params(name=name))
     with (
-        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=failed),
+        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=current),
         patch.object(plugin, "wait_for_resolver_rule_association_status") as wait_for_status,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -109,27 +118,10 @@ def test_failed_association_is_replaced(name):
         ResolverRuleId="rslvr-rr-1", VPCId="vpc-1", aws_retry=True
     )
     wait_for_status.assert_called_once_with(client, module, "rslvr-rrassoc-1", "deleted", changed=True, deadline=ANY)
-    # An omitted name keeps the failed association's name.
     client.associate_resolver_rule.assert_called_once_with(
-        Name="main", ResolverRuleId="rslvr-rr-1", VPCId="vpc-1", aws_retry=True
+        Name=sent_name, ResolverRuleId="rslvr-rr-1", VPCId="vpc-1", aws_retry=True
     )
     assert raised.value.values["resolver_rule_association_id"] == "rslvr-rrassoc-2"
-
-
-def test_failed_association_replacement_is_predicted_in_check_mode():
-    client = Mock()
-    failed = dict(ASSOCIATION, Status="FAILED")
-    with (
-        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=failed),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, FakeModule(params(name=None), check_mode=True))
-
-    assert raised.value.values["changed"]
-    assert raised.value.values["resolver_rule_association"]["name"] == "main"
-    assert "resolver_rule_association_id" not in raised.value.values
-    client.disassociate_resolver_rule.assert_not_called()
-    client.associate_resolver_rule.assert_not_called()
 
 
 def test_creating_association_wait_allows_failed_so_it_can_be_replaced():
@@ -256,21 +248,6 @@ def test_new_association_without_name_omits_it_from_the_request():
     client.associate_resolver_rule.assert_called_once_with(ResolverRuleId="rslvr-rr-1", VPCId="vpc-1", aws_retry=True)
 
 
-def test_replacement_waits_for_deletion_when_final_wait_is_disabled():
-    client = Mock()
-    client.associate_resolver_rule.return_value = {"ResolverRuleAssociation": {"Id": "new-association"}}
-    module = FakeModule(params(name="new-name"))
-    current = dict(ASSOCIATION, Id="old-association", Name="old-name", Status="OVERRIDDEN")
-    with (
-        patch.object(plugin, "get_resolver_rule_association_by_rule_and_vpc", return_value=current),
-        patch.object(plugin, "wait_for_resolver_rule_association_status") as wait_for_status,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, module)
-
-    wait_for_status.assert_called_once_with(client, module, "old-association", "deleted", changed=True, deadline=ANY)
-
-
 def test_deleting_association_waits_before_recreation():
     client = Mock()
     client.associate_resolver_rule.return_value = {"ResolverRuleAssociation": {"Id": "new-association"}}
@@ -350,6 +327,8 @@ def test_disassociation_wait_failure_reports_changed(state):
 def test_check_mode_create_or_replacement_predicts_the_status_a_real_run_returns(current, wait):
     # Live, AssociateResolverRule returns the association CREATING, and a waited run returns it COMPLETE.
     created = dict(ASSOCIATION, Id="rslvr-rrassoc-2", Status="CREATING")
+    # An omitted name keeps the failed association's name.
+    name = None if current is not None and current["Status"] == "FAILED" else "main"
 
     def wait_for_status(client, module, association_id, state, **kwargs):
         return dict(created, Status="COMPLETE") if state == "complete" else None
@@ -363,17 +342,19 @@ def test_check_mode_create_or_replacement_predicts_the_status_a_real_run_returns
             patch.object(plugin, "wait_for_resolver_rule_association_status", side_effect=wait_for_status),
             pytest.raises(ModuleExit) as raised,
         ):
-            plugin.ensure_present(client, FakeModule(params(wait=wait), check_mode=check_mode))
+            plugin.ensure_present(client, FakeModule(params(name=name, wait=wait), check_mode=check_mode))
 
         assert raised.value.values["changed"] is True
         assert client.associate_resolver_rule.call_count == (0 if check_mode else 1)
         if check_mode:
+            assert client.mock_calls == []
             assert "resolver_rule_association_id" not in raised.value.values
 
         results[check_mode] = raised.value.values["resolver_rule_association"]
 
     expected = "COMPLETE" if wait else "CREATING"
     assert results[True]["status"] == results[False]["status"] == expected
+    assert results[True]["name"] == results[False]["name"] == "main"
     assert results[True]["vpc_id"] == "vpc-1"
 
 

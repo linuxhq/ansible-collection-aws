@@ -503,7 +503,7 @@ def main():
         if context_id:
             # Resource-level history covers every resource, so keep only this context.
             requests = [
-                request for request in requests if (request.get("QuotaContext") or {}).get("ContextId") == context_id
+                request for request in requests if request.get("QuotaContext", {}).get("ContextId") == context_id
             ]
 
         pending_requests.extend(requests)

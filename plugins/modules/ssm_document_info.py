@@ -9,10 +9,10 @@ version_added: '1.9.0'
 short_description: Gather information about AWS Systems Manager documents
 description:
   - Gathers information about AWS Systems Manager documents.
-  - Retrieves each document in O(document_format). With
-    O(document_format=JSON), the returned content is parsed as JSON when
-    possible; other content, including C(YAML) written in JSON-compatible
-    syntax, is returned exactly as AWS stores it.
+  - Retrieves each document in O(document_format). The returned content
+    is parsed from JSON when O(document_format=JSON); other content,
+    including C(YAML) written in JSON-compatible syntax, is returned exactly
+    as AWS stores it.
 author:
   - Taylor Kimball (@tkimball83)
 options:
@@ -129,7 +129,8 @@ document:
           type: str
     content:
       description:
-        - Document content, parsed from JSON when possible and returned exactly as AWS stores it.
+        - Document content, parsed from JSON when O(document_format=JSON) and otherwise returned exactly as AWS
+          stores it.
         - Content in the YAML or TEXT format is returned as a string.
       returned: when a document is returned
       type: raw
@@ -235,7 +236,8 @@ documents:
           type: str
     content:
       description:
-        - Document content, parsed from JSON when possible and returned exactly as AWS stores it.
+        - Document content, parsed from JSON when O(document_format=JSON) and otherwise returned exactly as AWS
+          stores it.
         - Content in the YAML or TEXT format is returned as a string.
       returned: always
       type: raw
@@ -340,10 +342,7 @@ def content_transform(content, document_format):
     if document_format != "JSON":
         return content
 
-    try:
-        return json.loads(content)
-    except ValueError:
-        return content
+    return json.loads(content)
 
 
 def format_available(document_format, requested_format):

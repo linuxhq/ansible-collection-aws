@@ -203,17 +203,6 @@ def test_check_mode_predicts_a_created_association_as_aws_returns_it(overrides):
     check_client.create_association.assert_not_called()
 
 
-def test_create_uses_known_tags_without_eventual_lookup():
-    client = Mock()
-    client.create_association.return_value = {
-        "AssociationDescription": {"AssociationId": "association-1", "Name": "document"}
-    }
-    run_present(client, FakeModule(params(tags={"Env": "test"})), None)
-
-    client.list_tags_for_resource.assert_not_called()
-    client.add_tags_to_resource.assert_not_called()
-
-
 def test_create_sends_association_name():
     client = Mock()
     client.create_association.return_value = {
@@ -520,6 +509,9 @@ def test_50_tags_and_aws_reserved_tags_are_accepted():
     sent = client.create_association.call_args.kwargs["Tags"]
     assert {tag["Key"]: tag["Value"] for tag in sent} == tags
     assert len(sent) == 51
+    # A create sends its tags in its only write, so they are neither looked up nor added afterwards.
+    client.list_tags_for_resource.assert_not_called()
+    client.add_tags_to_resource.assert_not_called()
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -550,15 +542,17 @@ def test_tags_with_characters_aws_accepts_reach_aws():
     assert result.values == {"current": None}
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_association_result_preserves_parameter_names(check_mode):
+def test_association_result_preserves_parameter_and_status_names():
     parameters = {"Message": ["Hello"], "message": ["World"]}
-    result = run_present(
-        Mock(), FakeModule(params(), check_mode=check_mode), current_association(Parameters=parameters)
-    )
+    overview = {"AssociationStatusAggregatedCount": {"InProgress": 1, "Success": 2}, "DetailedStatus": "Success"}
+    result = run_present(Mock(), FakeModule(params()), current_association(Overview=overview, Parameters=parameters))
 
     assert result.values["changed"] is False
     assert result.values["association"]["parameters"] == parameters
+    assert result.values["association"]["overview"] == {
+        "association_status_aggregated_count": {"InProgress": 1, "Success": 2},
+        "detailed_status": "Success",
+    }
 
 
 def test_tag_failure_after_update_reports_changed():
@@ -631,17 +625,6 @@ def test_tag_failure_without_update_reports_unchanged():
 
     assert result.values["changed"] is False
     client.update_association.assert_not_called()
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_association_status_names_are_preserved(check_mode):
-    overview = {"AssociationStatusAggregatedCount": {"InProgress": 1, "Success": 2}, "DetailedStatus": "Success"}
-    result = run_present(Mock(), FakeModule(params(), check_mode=check_mode), current_association(Overview=overview))
-
-    assert result.values["association"]["overview"] == {
-        "association_status_aggregated_count": {"InProgress": 1, "Success": 2},
-        "detailed_status": "Success",
-    }
 
 
 def run_update(current, **overrides):

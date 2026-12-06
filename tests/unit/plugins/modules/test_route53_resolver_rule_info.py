@@ -216,19 +216,3 @@ def test_invalid_tag_request_fails():
         plugin.main()
 
     assert raised.value.values["msg"] == "Unable to list tags for AWS Route53 Resolver rule arn:rule"
-
-
-def test_rule_target_without_an_ip_address_is_returned():
-    # TargetAddress.Ip and Ipv6 are both optional in the Route 53 Resolver model.
-    module = FakeModule({"filters": None}, client=Mock())
-    rule = {"Arn": "arn:rule", "Id": "rule-1", "TargetIps": [{"Port": 53}]}
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "query_list", side_effect=[[rule], []]),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"Tags": []}),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["resolver_rules"][0]["target_ips"] == [{"port": 53}]

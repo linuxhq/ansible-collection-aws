@@ -347,37 +347,31 @@ def test_check_mode_projects_the_new_association():
     client.associate_vpc_with_hosted_zone.assert_not_called()
 
 
+@pytest.mark.parametrize("wait", [True, False])
 @pytest.mark.parametrize("state", ["absent", "present"])
-def test_wait_polls_the_returned_change(state):
+def test_wait_polls_the_returned_change(state, wait):
     client = Mock()
     response = {"ChangeInfo": {"Id": "/change/C1", "Status": "PENDING"}}
     client.associate_vpc_with_hosted_zone.return_value = response
     client.disassociate_vpc_from_hosted_zone.return_value = response
     current = [VPC_1, VPC_2] if state == "absent" else [VPC_2]
     ensure = plugin.ensure_absent if state == "absent" else plugin.ensure_present
+    # The default parameters do not wait.
+    module = FakeModule(params(state=state, wait=True, wait_delay=7, wait_timeout=70) if wait else params(state=state))
     with (
         patch.object(plugin, "get_hosted_zone", return_value=zone(current)),
         pytest.raises(ModuleExit) as raised,
     ):
-        ensure(client, FakeModule(params(state=state, wait=True, wait_delay=7, wait_timeout=70)), "Z1")
+        ensure(client, module, "Z1")
 
     assert raised.value.values["changed"]
-    client.get_waiter.assert_called_once_with("resource_record_sets_changed")
-    client.get_waiter.return_value.wait.assert_called_once_with(
-        Id="/change/C1", WaiterConfig=custom_waiter_config(70, default_pause=7)
-    )
-
-
-def test_no_wait_by_default():
-    client = Mock()
-    client.associate_vpc_with_hosted_zone.return_value = {"ChangeInfo": {"Id": "/change/C1"}}
-    with (
-        patch.object(plugin, "get_hosted_zone", return_value=zone([VPC_2])),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_present(client, FakeModule(params()), "Z1")
-
-    client.get_waiter.assert_not_called()
+    if wait:
+        client.get_waiter.assert_called_once_with("resource_record_sets_changed")
+        client.get_waiter.return_value.wait.assert_called_once_with(
+            Id="/change/C1", WaiterConfig=custom_waiter_config(70, default_pause=7)
+        )
+    else:
+        client.get_waiter.assert_not_called()
 
 
 @pytest.mark.parametrize("state", ["absent", "present"])

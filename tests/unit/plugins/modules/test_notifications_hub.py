@@ -61,15 +61,11 @@ def test_region_names_reach_aws(region):
 
 
 def test_hub_lookup_matches_exact_region():
-    hubs = [
-        {"notificationHubRegion": "us-west-2", "statusSummary": {"reason": "", "status": "ACTIVE"}},
-        {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "ACTIVE"}},
-    ]
     module = FakeModule({"region": "us-east-1"})
-    with patch.object(plugin, "query_list", return_value=hubs):
+    with patch.object(plugin, "query_list", return_value=[ACTIVE_US_WEST_2, ACTIVE_US_EAST_1]):
         result = plugin.find_notification_hub(plugin.list_notification_hubs(None, module), "us-east-1")
 
-    assert result == {"notificationHubRegion": "us-east-1", "statusSummary": {"reason": "", "status": "ACTIVE"}}
+    assert result == ACTIVE_US_EAST_1
 
 
 @pytest.mark.parametrize("status", ["ACTIVE", "REGISTERING"])

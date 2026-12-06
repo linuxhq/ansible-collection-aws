@@ -358,28 +358,6 @@ def test_wait_sleep_is_bounded_by_remaining_timeout():
     mocked_time.sleep.assert_called_once_with(0.25)
 
 
-def test_wait_retries_when_command_has_no_status():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
-    module = FakeModule(send_params(wait=True), client=client)
-    with (
-        patch_time(0, 1, 2, 3),
-        patch.object(
-            sdk,
-            "paginated_query_with_retries",
-            side_effect=[
-                {"Commands": [{"CommandId": "command-1", "TargetCount": 1}]},
-                {"CommandInvocations": []},
-                {"Commands": [{"CommandId": "command-1", "Status": "Success", "TargetCount": 1}]},
-                {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
-            ],
-        ),
-    ):
-        result = run(module)[0]
-
-    assert isinstance(result, ModuleExit)
-    assert result.values["status"] == "Success"
-
-
 def test_rate_controls_and_empty_parameter_lists_are_sent_unchanged():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(

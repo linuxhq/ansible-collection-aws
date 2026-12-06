@@ -1240,7 +1240,7 @@ def tunnel_deltas(module, connection):
     changes = []
     for desired in requests:
         outside_ip = desired["outside_ip_address"]
-        matches = [tunnel for tunnel in current if tunnel.get("OutsideIpAddress") == outside_ip]
+        matches = [tunnel for tunnel in current if tunnel["OutsideIpAddress"] == outside_ip]
         if len(matches) != 1:
             module.fail_json(msg=f"No unique tunnel with outside IP {outside_ip} on {connection['VpnConnectionId']}")
 
@@ -1522,7 +1522,7 @@ def validate_configuration(module, connection=None, changed=False):
     if connection is not None:
         options = connection["Options"]
         static_only = options.get("StaticRoutesOnly") or False
-        transit_gateway = connection.get("TransitGatewayId") or connection.get("VpnConcentratorId")
+        transit_gateway = is_attached(connection)
         family = options.get("TunnelInsideIpVersion") or "ipv4"
     else:
         static_only = module.params["static_only"] or False

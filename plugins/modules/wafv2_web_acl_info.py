@@ -884,9 +884,6 @@ def main():
         scope=scope.lower(),
         web_acls=boto3_resource_list_to_ansible_dict(
             web_acls,
-            transform_tags=False,
-            force_tags=False,
-            ignore_list=["Tags"],
             nested_transforms={
                 "AssociationConfig": association_config,
                 "CustomResponseBodies": lambda bodies: {

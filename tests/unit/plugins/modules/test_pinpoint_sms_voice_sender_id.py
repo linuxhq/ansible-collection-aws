@@ -573,16 +573,12 @@ def test_describe_returns_the_described_sender_id_without_comparing_it():
 def test_list_tags_error_is_reported():
     client = model_mock_client("pinpoint-sms-voice-v2")
     module = FakeModule(params(tags={"Team": "Ops"}), client=client)
+    # The side effect takes precedence over the tags run() returns.
     client.list_tags_for_resource.side_effect = sdk_error("AccessDeniedException", "ListTagsForResource")
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"SenderIds": [described()]}),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.main()
+    result, _require, _paginate = run(module, described())
 
-    assert raised.value.values == {
+    assert isinstance(result, ModuleFail)
+    assert result.values == {
         "changed": False,
         "msg": f"Unable to list tags for Pinpoint SMS Voice V2 sender ID {ARN}",
     }

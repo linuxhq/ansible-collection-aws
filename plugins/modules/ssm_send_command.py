@@ -629,7 +629,7 @@ def main():
                 Details=True,
             )
             command = commands[0]
-            command_status = command.get("Status")
+            command_status = command["Status"]
             # AWS can expose an invocation before populating its status, so a missing status is polled again.
             invocation_statuses = [invocation.get("Status") for invocation in invocations]
             if command_status in TERMINAL_STATUSES and not invocations:

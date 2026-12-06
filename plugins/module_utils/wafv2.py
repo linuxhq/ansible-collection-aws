@@ -9,13 +9,12 @@ except ImportError:
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
     is_boto3_error_code,
 )
-from ansible_collections.amazon.aws.plugins.module_utils.tagging import boto3_tag_list_to_ansible_dict
 
 from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import query_list
 
 
 def get_resource_tags(client, module, resource, description):
-    """Return a WAFv2 resource's tags, or None when it was deleted after it was listed."""
+    """Return a WAFv2 resource's tag list, or None when it was deleted after it was listed."""
     identifier = f"{resource['Name']}/{resource['Id']}"
     request = {"ResourceARN": resource["ARN"]}
     tags = []
@@ -29,7 +28,7 @@ def get_resource_tags(client, module, resource, description):
 
         tags.extend(response["TagInfoForResource"]["TagList"])
         if not response.get("NextMarker"):
-            return boto3_tag_list_to_ansible_dict(tags)
+            return tags
 
         request["NextMarker"] = response["NextMarker"]
 
