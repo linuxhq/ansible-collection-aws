@@ -320,13 +320,12 @@ def main():
     require_client_methods(module, client, "SESv2", {"get_account": ()})
 
     current_account = get_account(client, module)
-    current_details = current_account.get("details") or {}
+    current_details = current_account.get("details", {})
     desired_details = comparable_details(
         {
             # Omitted contacts and choices keep the account's values instead of reverting them to defaults.
             "additional_contact_email_addresses": module.params["additional_contact_email_addresses"]
-            or current_details.get("additional_contact_email_addresses")
-            or [],
+            or current_details.get("additional_contact_email_addresses", []),
             "contact_language": (module.params["contact_language"] or "").upper()
             or current_details.get("contact_language")
             or "EN",
@@ -355,7 +354,7 @@ def main():
         field: value for field, value in comparable_details(current_details).items() if field in desired_compared
     }
     production_access_enabled = current_account.get("production_access_enabled", False)
-    review_details = current_details.get("review_details") or {}
+    review_details = current_details.get("review_details", {})
     review_status = review_details.get("status")
 
     # Any review details, even a case ID without a status, show a request was made; unchanged details are not resent.

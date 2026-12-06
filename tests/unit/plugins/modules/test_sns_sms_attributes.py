@@ -60,12 +60,20 @@ def test_zero_sampling_rate_is_sent():
     )
 
 
-def test_matching_attributes_are_unchanged():
+@pytest.mark.parametrize(
+    ("current", "desired"),
+    [
+        ({"DeliveryStatusSuccessSamplingRate": "10"}, {"delivery_status_success_sampling_rate": 10}),
+        # An empty string matches an omitted attribute.
+        ({"MonthlySpendLimit": "1"}, {"default_sender_id": "", "usage_report_s3_bucket": ""}),
+    ],
+)
+def test_matching_attributes_are_unchanged(current, desired):
     client = Mock()
-    client.get_sms_attributes.return_value = {"attributes": {"DeliveryStatusSuccessSamplingRate": "10"}}
-    result, _require = run(FakeModule(params(delivery_status_success_sampling_rate=10), client=client))
+    client.get_sms_attributes.return_value = {"attributes": current}
+    result, _require = run(FakeModule(params(**desired), client=client))
 
-    assert not result.values["changed"]
+    assert result.values["changed"] is False
     client.set_sms_attributes.assert_not_called()
 
 
@@ -103,15 +111,6 @@ def test_report_only_mode_does_not_require_set_method():
 
     assert not result.values["changed"]
     require_client_methods.assert_called_once_with(module, client, "SNS", {"get_sms_attributes": ()})
-    client.set_sms_attributes.assert_not_called()
-
-
-def test_empty_string_matches_omitted_attribute():
-    client = Mock()
-    client.get_sms_attributes.return_value = {"attributes": {"MonthlySpendLimit": "1"}}
-    result, _require = run(FakeModule(params(default_sender_id="", usage_report_s3_bucket=""), client=client))
-
-    assert result.values["changed"] is False
     client.set_sms_attributes.assert_not_called()
 
 

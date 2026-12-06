@@ -14,7 +14,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
 
 
 def get_client_method_output_members(client, method_name):
-    operation_name = client.meta.method_to_api_mapping.get(method_name)
+    operation_name = client.meta.method_to_api_mapping[method_name]
     return list(client.meta.service_model.operation_model(operation_name).output_shape.members)
 
 

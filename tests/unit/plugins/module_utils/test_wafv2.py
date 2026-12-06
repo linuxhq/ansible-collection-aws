@@ -17,7 +17,10 @@ def test_tags_are_paginated():
         {"TagInfoForResource": {"TagList": [{"Key": "B", "Value": "2"}]}},
     ]
 
-    assert get_resource_tags(client, FakeModule({}), RESOURCE, "web ACL") == {"A": "1", "B": "2"}
+    assert get_resource_tags(client, FakeModule({}), RESOURCE, "web ACL") == [
+        {"Key": "A", "Value": "1"},
+        {"Key": "B", "Value": "2"},
+    ]
     assert client.list_tags_for_resource.call_args.kwargs == {
         "ResourceARN": "arn:waf",
         "NextMarker": "page-2",
@@ -51,12 +54,12 @@ def test_get_resources_with_tags_skips_resources_deleted_after_listing():
     client.get_ip_set.side_effect = [gone, {"IPSet": RESOURCE}, {"IPSet": dict(RESOURCE, Id="id-3")}]
     summaries = [{"Id": "id-0", "Name": "old"}, {"Id": "id-1", "Name": "main"}, {"Id": "id-3", "Name": "main"}]
     module = FakeModule({})
-    with patch.object(wafv2, "get_resource_tags", side_effect=[{"Name": "main"}, None]) as get_tags:
+    with patch.object(wafv2, "get_resource_tags", side_effect=[[{"Key": "Name", "Value": "main"}], None]) as get_tags:
         resources = wafv2.get_resources_with_tags(
             client, module, summaries, "get_ip_set", "IPSet", "IP set", "REGIONAL"
         )
 
-    assert resources == [(RESOURCE, {"Name": "main"})]
+    assert resources == [(RESOURCE, [{"Key": "Name", "Value": "main"}])]
     assert client.get_ip_set.call_args_list[1].kwargs == {
         "Id": "id-1",
         "Name": "main",

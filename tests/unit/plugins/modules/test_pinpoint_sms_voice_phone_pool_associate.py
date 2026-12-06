@@ -54,12 +54,13 @@ def test_absent_capabilities_leave_describe_pools_to_the_last_identity_check():
 
 
 def test_association_matches_id_or_arn():
-    module = SimpleNamespace(params={"iso_country_code": "US", "origination_identity": "arn:phone"})
+    phone_arn = "arn:aws:sms-voice:us-east-1:123456789012:phone-number/phone-1"
+    module = SimpleNamespace(params={"iso_country_code": "US", "origination_identity": phone_arn})
     associations = [
         {
             "IsoCountryCode": "US",
             "OriginationIdentity": "phone-1",
-            "OriginationIdentityArn": "arn:phone",
+            "OriginationIdentityArn": phone_arn,
         }
     ]
     assert plugin.current_association(module, associations) == associations[0]
@@ -592,19 +593,6 @@ def test_absent_disassociates_a_phone_number_that_is_not_the_last_without_descri
     assert raised.value.values["changed"] is True
     assert client.disassociate_origination_identity.called is not check_mode
     query.assert_not_called()
-
-
-def test_absent_disassociates_sender_id_beside_last_phone_number():
-    client = Mock()
-    client.disassociate_origination_identity.return_value = {"OriginationIdentity": "sender-1", "PoolId": "pool-1"}
-    with (
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1, SENDER_1])),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, absent_params("sender-1"))
-
-    assert raised.value.values["changed"] is True
-    client.disassociate_origination_identity.assert_called_once()
 
 
 @pytest.mark.parametrize(

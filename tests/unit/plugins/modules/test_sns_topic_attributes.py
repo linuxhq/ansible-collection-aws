@@ -55,12 +55,17 @@ def test_missing_topic_fails_in_check_mode():
     client.set_topic_attributes.assert_not_called()
 
 
-def test_report_only_mode_does_not_require_set_method():
-    client = client_with({"TopicArn": "arn:topic"})
+def test_report_only_mode_returns_all_attributes_snake_cased_without_requiring_set_method():
+    client = client_with({"DisplayName": "Example", "SubscriptionsConfirmed": "1", "TopicArn": "arn:topic"})
     module = FakeModule({"kms_master_key_id": None, "topic_arn": "arn:topic"}, client=client)
     result, require_client_methods = run(module)
 
     assert not result.values["changed"]
+    assert result.values["attributes"] == {
+        "display_name": "Example",
+        "subscriptions_confirmed": "1",
+        "topic_arn": "arn:topic",
+    }
     require_client_methods.assert_called_once_with(module, client, "SNS", {"get_topic_attributes": ("TopicArn",)})
     client.set_topic_attributes.assert_not_called()
 
@@ -82,17 +87,6 @@ def test_return_documents_main_topic_attributes():
 
     assert expected <= set(contains)
     assert all(field["type"] == "str" for field in contains.values())
-
-
-def test_all_topic_attributes_are_returned_snake_cased():
-    client = client_with({"DisplayName": "Example", "SubscriptionsConfirmed": "1", "TopicArn": "arn:topic"})
-    result, _require = run(FakeModule({"kms_master_key_id": None, "topic_arn": "arn:topic"}, client=client))
-
-    assert result.values["attributes"] == {
-        "display_name": "Example",
-        "subscriptions_confirmed": "1",
-        "topic_arn": "arn:topic",
-    }
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

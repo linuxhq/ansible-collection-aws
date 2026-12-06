@@ -95,16 +95,21 @@ def test_omitted_website_only_reads_account_state():
     client.put_account_details.assert_not_called()
 
 
-def test_website_url_alone_submits_a_request():
+def test_website_url_alone_submits_a_request_and_returns_the_refreshed_account():
     client = Mock()
     module = FakeModule(params(use_case_description=None), client=client)
-    result, require_client_methods, _get = run(
-        module,
-        {"details": {}, "production_access_enabled": False},
-        {"details": {"review_details": {"status": "PENDING"}}, "production_access_enabled": False},
+    refreshed = {
+        "details": {"review_details": {"status": "PENDING"}},
+        "production_access_enabled": False,
+        "sending_enabled": True,
+    }
+    result, require_client_methods, get_account = run(
+        module, {"details": {}, "production_access_enabled": False}, refreshed
     )
 
     assert result.values["changed"]
+    assert result.values["account"] == refreshed
+    assert [get_call.kwargs for get_call in get_account.call_args_list] == [{}, {"changed": True}]
     client.put_account_details.assert_called_once_with(
         ProductionAccessEnabled=True,
         ContactLanguage="EN",
@@ -162,48 +167,14 @@ def test_use_case_description_is_sent_trimmed_and_blank_is_omitted(use_case_desc
     assert require_client_methods.call_args.args[3] == {"put_account_details": expected + ("WebsiteURL",)}
 
 
-def test_successful_request_returns_refreshed_account_status():
-    client = Mock()
-    refreshed = {
-        "details": {"review_details": {"status": "PENDING"}},
-        "production_access_enabled": False,
-        "sending_enabled": True,
-    }
-    result, _require, get_account = run(
-        FakeModule(params(), client=client), {"details": {}, "production_access_enabled": False}, refreshed
-    )
-
-    assert result.values["changed"]
-    assert result.values["account"] == refreshed
-    assert get_account.call_count == 2
-    assert get_account.call_args_list[0].kwargs == {}
-    assert get_account.call_args_list[1].kwargs == {"changed": True}
-
-
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("status", ["PENDING", "DENIED", "FAILED"])
-def test_reviewed_request_with_same_details_is_not_resubmitted(status, check_mode):
+@pytest.mark.parametrize(
+    "review_details",
+    [{"status": "PENDING"}, {"status": "DENIED"}, {"status": "FAILED"}, {"case_id": "177395777700734"}],
+)
+def test_reviewed_request_with_same_details_is_not_resubmitted(review_details, check_mode):
     client = Mock()
-    details = dict(DETAILS, review_details={"status": status})
-    module = FakeModule(params(), client=client, check_mode=check_mode)
-    result, _require, _get = run(module, {"details": details, "production_access_enabled": False})
-
-    assert not result.values["changed"]
-    client.put_account_details.assert_not_called()
-    if status == "PENDING":
-        module.warn.assert_not_called()
-    else:
-        module.warn.assert_called_once_with(
-            f"AWS Simple Email Service production access request was {status}; "
-            "change the account details to submit a new request"
-        )
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_review_details_with_only_a_case_id_are_not_resubmitted(check_mode):
-    client = Mock()
-    details = dict(DETAILS, review_details={"case_id": "177395777700734"})
-    account = {"details": details, "production_access_enabled": False}
+    account = {"details": dict(DETAILS, review_details=review_details), "production_access_enabled": False}
     expected = deepcopy(account)
     module = FakeModule(params(), client=client, check_mode=check_mode)
     result, _require, _get = run(module, account)
@@ -211,7 +182,14 @@ def test_review_details_with_only_a_case_id_are_not_resubmitted(check_mode):
     assert not result.values["changed"]
     assert result.values["account"] == expected
     client.put_account_details.assert_not_called()
-    module.warn.assert_not_called()
+    status = review_details.get("status")
+    if status in ("DENIED", "FAILED"):
+        module.warn.assert_called_once_with(
+            f"AWS Simple Email Service production access request was {status}; "
+            "change the account details to submit a new request"
+        )
+    else:
+        module.warn.assert_not_called()
 
 
 @pytest.mark.parametrize("details", [DETAILS, dict(DETAILS, review_details={})])

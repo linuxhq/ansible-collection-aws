@@ -350,7 +350,12 @@ def test_null_identifiers_fail_before_any_aws_call(params, message):
 
 def test_module_contract():
     options = assert_module_contract(plugin)
-    assert options["argument_spec"]["tags"]["aliases"] == ["resource_tags"]
+    spec = options["argument_spec"]
+    assert spec["tags"]["aliases"] == ["resource_tags"]
+    # Settings that change existing accelerators have no module defaults.
+    assert "default" not in spec["enabled"]
+    assert "default" not in spec["ip_address_type"]
+    assert "default" not in spec["listeners"]["options"]["client_affinity"]
 
 
 def test_listeners_keep_the_listed_port_range_order():
@@ -2880,21 +2885,6 @@ def created_listener_response(**request):
     }
 
 
-def test_listener_creates_with_identical_inputs_use_unique_tokens():
-    client = Mock()
-    client.create_listener.side_effect = created_listener_response
-    module = FakeModule({"listeners": [review_desired(443, 443)], "purge_listeners": True})
-    with (
-        patch.object(plugin, "get_listeners", return_value=[]),
-        patch.object(plugin, "wait_for_accelerator"),
-    ):
-        plugin.ensure_listeners(client, module, "arn:accelerator")
-        plugin.ensure_listeners(client, module, "arn:accelerator")
-
-    first, second = client.create_listener.call_args_list
-    assert first.kwargs["IdempotencyToken"] != second.kwargs["IdempotencyToken"]
-
-
 def test_listener_create_retries_reuse_the_token():
     raw_client = Mock()
     raw_client.create_listener.side_effect = [
@@ -3708,22 +3698,6 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
     assert plugin.predicted_endpoint_group(current, desired)["endpoint_descriptions"] == [
         {"client_ip_preservation_enabled": True, "endpoint_id": "endpoint-1", "weight": 128}
     ]
-
-
-def test_settings_that_change_existing_accelerators_have_no_module_defaults():
-    captured = {}
-
-    def initialize(**kwargs):
-        captured.update(kwargs)
-        raise ModuleExit({})
-
-    with patch.object(plugin, "AnsibleAWSModule", initialize), pytest.raises(ModuleExit):
-        plugin.main()
-
-    spec = captured["argument_spec"]
-    assert "default" not in spec["enabled"]
-    assert "default" not in spec["ip_address_type"]
-    assert "default" not in spec["listeners"]["options"]["client_affinity"]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

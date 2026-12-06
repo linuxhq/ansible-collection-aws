@@ -10,8 +10,10 @@ from ansible_collections.linuxhq.aws.plugins.module_utils import wait
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleFail,
+    budget_configs,
     model_client,
     sdk_error,
+    waiter_configs,
 )
 
 
@@ -99,23 +101,15 @@ def test_remaining_wait_timeout_fails_once_less_than_a_second_remains(changed):
     assert raised.value.values == {"changed": changed, "msg": "timed out"}
 
 
-def test_run_waiter_uses_module_delay_and_timeout():
-    waiter = Mock()
-    module = FakeModule({"wait_delay": 3, "wait_timeout": 30})
-    with patch.object(wait, "custom_waiter_config", return_value={"Delay": 3}) as config:
-        wait.run_waiter(module, waiter, "failed", Id="id")
-
-    config.assert_called_once_with(30, default_pause=3)
-    waiter.wait.assert_called_once_with(Id="id", WaiterConfig={"Delay": 3})
-
-
-def test_run_waiter_waits_only_for_the_remaining_budget():
+@pytest.mark.parametrize(("deadline", "expected"), [(None, 30), (112, 12)])
+def test_run_waiter_waits_for_the_module_delay_and_the_remaining_budget(deadline, expected):
     waiter = Mock()
     module = FakeModule({"wait_delay": 3, "wait_timeout": 30})
     with patch.object(wait.time, "monotonic", return_value=100):
-        wait.run_waiter(module, waiter, "failed", deadline=112, Id="id")
+        wait.run_waiter(module, waiter, "failed", deadline=deadline, Id="id")
 
-    assert waiter.wait.call_args.kwargs["WaiterConfig"] == wait.custom_waiter_config(12, default_pause=3)
+    assert waiter_configs(waiter) == budget_configs(expected, pause=3)
+    assert waiter.wait.call_args.kwargs["Id"] == "id"
 
 
 def test_run_waiter_fails_without_waiting_once_the_budget_is_spent():

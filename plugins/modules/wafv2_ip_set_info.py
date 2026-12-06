@@ -164,9 +164,7 @@ def main():
 
     module.exit_json(
         changed=False,
-        ip_sets=boto3_resource_list_to_ansible_dict(
-            ip_sets, ignore_list=["Tags"], transform_tags=False, force_tags=False
-        ),
+        ip_sets=boto3_resource_list_to_ansible_dict(ip_sets),
         scope=scope.lower(),
     )
 

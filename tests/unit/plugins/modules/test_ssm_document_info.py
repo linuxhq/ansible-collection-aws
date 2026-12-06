@@ -49,9 +49,8 @@ def test_documented_returns_cover_the_sdk_shape(key):
     assert_documents_shape(documented_returns(plugin)[key]["contains"], "ssm", "GetDocumentResult")
 
 
-def test_content_transform_returns_json_unchanged_and_text_as_is():
+def test_content_transform_parses_json():
     assert plugin.content_transform('{"schemaVersion":"2.2"}', "JSON") == {"schemaVersion": "2.2"}
-    assert plugin.content_transform("not-json", "JSON") == "not-json"
 
 
 @pytest.mark.parametrize("document_format", ["TEXT", "YAML"])

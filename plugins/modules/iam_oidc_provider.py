@@ -163,7 +163,7 @@ open_id_connect_provider:
       type: str
     tags:
       description: Tags applied to the provider.
-      returned: when available
+      returned: always
       type: dict
     thumbprint_list:
       description: The certificate thumbprints registered with the provider.

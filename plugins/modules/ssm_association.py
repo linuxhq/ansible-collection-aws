@@ -701,9 +701,7 @@ def ensure_present(client, module, current):
             association = dict(current)
             association.update(desired)
             # Each update creates the next association version, which a real run waits for and returns.
-            current_version = current.get("AssociationVersion")
-            if current_version and current_version.isdigit():
-                association["AssociationVersion"] = str(int(current_version) + 1)
+            association["AssociationVersion"] = str(int(current["AssociationVersion"]) + 1)
 
             if aws_targets is not None:
                 # The update replaces TargetMaps with Targets, which AWS rejects together.
@@ -724,7 +722,7 @@ def ensure_present(client, module, current):
         # A create sends its tags in its only write, so only an existing association needs the tag deltas.
         if tags is not None and current is not None:
             # UpdateAssociation cannot change tags, so the tags read before the update still apply.
-            association = dict(association, Tags=current.get("Tags", []))
+            association = dict(association, Tags=current["Tags"])
             reconcile_ssm_tags(
                 module,
                 client,
@@ -756,16 +754,14 @@ def ensure_present(client, module, current):
 
 
 def association_with_tags(client, module, association):
-    association_id = (association or {}).get("AssociationId")
-
-    if not association_id:
-        return association
+    if association is None:
+        return None
 
     tags = list_ssm_tags(
         module,
         client,
         SSM_ASSOCIATION_RESOURCE_TYPE,
-        association_id,
+        association["AssociationId"],
         "AWS Systems Manager association",
     )
 

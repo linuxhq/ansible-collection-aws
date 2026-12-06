@@ -1278,8 +1278,7 @@ def require_nested_request_parameters(module, client, operation_name, request):
                 module.fail_json(
                     msg=(
                         "Installed botocore does not support EKS "
-                        f"{operation_name} {parameter_name} parameter "
-                        f"{nested_parameter}"
+                        f"{operation_name} {parameter_name} parameter {nested_parameter}"
                     )
                 )
 

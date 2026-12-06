@@ -10,6 +10,7 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     assert_module_contract,
+    model_client,
 )
 
 # Replayed certificates were created by an earlier request.
@@ -74,17 +75,10 @@ def test_sdk_validation_matches_used_parameters():
             "NextToken",
         ),
     }
-    assert query.call_args_list[0].kwargs["Includes"] == {
-        "keyTypes": [
-            "RSA_1024",
-            "RSA_2048",
-            "RSA_3072",
-            "RSA_4096",
-            "EC_prime256v1",
-            "EC_secp384r1",
-            "EC_secp521r1",
-        ]
-    }
+    assert query.call_args_list[0].kwargs["Includes"] == {"keyTypes": plugin.CERTIFICATE_KEY_TYPES}
+    service_model = model_client("acm").meta.service_model
+    assert plugin.CERTIFICATE_KEY_TYPES == service_model.shape_for("KeyAlgorithm").enum
+    assert plugin.CERTIFICATE_STATUSES == service_model.shape_for("CertificateStatus").enum
     assert require.call_args_list[1].args[3] == {
         "describe_certificate": ("CertificateArn",),
         "request_certificate": (

@@ -904,30 +904,6 @@ def test_eks_creation_preserves_distinct_tag_keys():
     assert client.create_cluster.call_args.kwargs["tags"] == tags
 
 
-@pytest.mark.parametrize("status", ["CREATING", "UPDATING"])
-def test_check_mode_predicts_changes_without_waiting_for_active_cluster(status):
-    params = eks_params(wait=True)
-    module = FakeModule(params, check_mode=True)
-    client = Mock()
-    current = {"name": "example", "arn": "arn:aws:eks:us-east-1:123456789012:cluster/example", "status": status}
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_nested_request_parameters"),
-        patch.object(plugin, "wait_for_cluster") as waiter,
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, module)
-
-    waiter.assert_not_called()
-    assert result.value.values["changed"] is False
-    # With wait=true the real run waits for the cluster to become ACTIVE.
-    assert result.value.values["cluster"]["status"] == "ACTIVE"
-    assert current["status"] == status
-    client.update_cluster_config.assert_not_called()
-    client.tag_resource.assert_not_called()
-
-
 def run_present(module, described, client=None, wait_for_update=None):
     """Run ensure_present with describe results and waits mocked; return the client and the result."""
     client = client or Mock()
@@ -1007,17 +983,31 @@ def test_check_mode_predicts_the_active_status_a_real_change_waits_for(status, w
     assert check["cluster"]["status"] == "ACTIVE"
 
 
+@pytest.mark.parametrize("wait", [True, False])
 @pytest.mark.parametrize("status", ["CREATING", "PENDING", "UPDATING"])
-def test_check_mode_keeps_a_transitional_status_when_nothing_waits(status):
+def test_check_mode_predicts_the_status_of_an_unchanged_transitional_cluster(status, wait):
     transitioning = dict(DESCRIBED_CLUSTER, status=status)
-    params = eks_params(wait=False)
+    params = eks_params(wait=wait)
 
-    real = run_present(FakeModule(params), [transitioning])[1]
-    check = run_present(FakeModule(params, check_mode=True), [transitioning])[1]
+    real = run_present(FakeModule(params), [transitioning, DESCRIBED_CLUSTER])[1]
+    check_client = Mock()
+    with (
+        patch.object(plugin, "describe_cluster", return_value=transitioning),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_nested_request_parameters"),
+        patch.object(plugin, "wait_for_cluster") as waiter,
+        pytest.raises(ModuleExit) as raised,
+    ):
+        plugin.ensure_present(check_client, FakeModule(params, check_mode=True))
 
+    check = raised.value.values
+    waiter.assert_not_called()
+    assert check_client.mock_calls == []
     assert check == real
     assert check["changed"] is False
-    assert check["cluster"]["status"] == status
+    # With wait=true the real run waits for the cluster to become ACTIVE.
+    assert check["cluster"]["status"] == ("ACTIVE" if wait else status)
+    assert transitioning["status"] == status
 
 
 # Settings that compare equal to an untagged standard cluster but are spelled differently from what EKS returns.

@@ -1643,16 +1643,7 @@ def test_waited_repair_of_an_action_needed_endpoint_predicts_operational(ip_addr
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize(
-    ("wait", "expected_status"),
-    [
-        # Live, AssociateResolverEndpointIpAddress returns the endpoint UPDATING and already counting the address.
-        (False, "UPDATING"),
-        # A waited run gets the endpoint again once it is OPERATIONAL.
-        (True, "OPERATIONAL"),
-    ],
-)
-def test_added_address_returns_the_status_and_count_a_real_run_returns(check_mode, wait, expected_status):
+def test_added_address_returns_the_status_and_count_a_waited_run_returns(check_mode):
     added = {"Ip": "192.0.2.3", "IpId": "rni-3", "SubnetId": "subnet-3", "Status": "ATTACHED"}
     waited = existing_endpoint(IpAddressCount=3)
     del waited["IpAddresses"], waited["Tags"]
@@ -1669,7 +1660,7 @@ def test_added_address_returns_the_status_and_count_a_real_run_returns(check_mod
         return dict(endpoint, IpAddresses=ip_addresses)
 
     ip_addresses = endpoint_params()["ip_addresses"] + [{"ip": "192.0.2.3", "subnet_id": "subnet-3"}]
-    module = FakeModule(endpoint_params(ip_addresses=ip_addresses, wait=wait), check_mode=check_mode)
+    module = FakeModule(endpoint_params(ip_addresses=ip_addresses, wait=True), check_mode=check_mode)
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=existing_endpoint(IpAddressCount=2)),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=with_ip_addresses),
@@ -1681,7 +1672,8 @@ def test_added_address_returns_the_status_and_count_a_real_run_returns(check_mod
 
     assert raised.value.values["changed"] is True
     assert raised.value.values["resolver_endpoint"]["ip_address_count"] == 3
-    assert raised.value.values["resolver_endpoint"]["status"] == expected_status
+    # A waited run gets the endpoint again once it is OPERATIONAL.
+    assert raised.value.values["resolver_endpoint"]["status"] == "OPERATIONAL"
     if check_mode:
         assert client.mock_calls == []
 

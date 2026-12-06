@@ -521,11 +521,11 @@ def test_new_pool_check_mode_predicts_the_status_a_real_run_returns(wait, expect
     assert raised.value.values["pool"]["status"] == expected
 
 
-def test_check_mode_preserves_existing_empty_pool_identities():
+def test_check_mode_preserves_existing_pool_identities():
     current = {
         "DeletionProtectionEnabled": False,
         "MessageType": "TRANSACTIONAL",
-        "OriginationIdentities": [],
+        "OriginationIdentities": [PHONE_ORIGINATION],
         "PoolArn": "arn:pool",
         "PoolId": "pool-1",
         "Status": "ACTIVE",
@@ -541,7 +541,14 @@ def test_check_mode_preserves_existing_empty_pool_identities():
     ):
         run_ensure_present(Mock(), module)
 
-    assert raised.value.values["pool"]["origination_identities"] == []
+    assert raised.value.values["pool"]["origination_identities"] == [
+        {
+            "iso_country_code": "US",
+            "origination_identity": "phone-1",
+            "origination_identity_arn": "arn:aws:sms-voice:us-east-1:123456789012:phone-number/phone-1",
+            "phone_number": "+12065550100",
+        }
+    ]
 
 
 def test_no_wait_creation_uses_create_result_without_retagging():
