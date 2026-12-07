@@ -645,7 +645,7 @@ def main():
                         msg=f"AWS Systems Manager command {command_id} did not complete successfully",
                         command=normalize_command(command),
                         command_id=command_id,
-                        command_invocations=[],
+                        command_invocations=normalize_invocations(invocations),
                         status=command_status,
                     )
 

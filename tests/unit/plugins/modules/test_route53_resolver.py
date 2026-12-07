@@ -545,19 +545,34 @@ def test_endpoint_settings_have_no_module_defaults():
     assert "default" not in options["argument_spec"]["resolver_endpoint_type"]
 
 
-def test_omitted_protocols_and_type_leave_an_existing_endpoint_unchanged():
+@pytest.mark.parametrize(
+    ("ip_addresses", "protocols", "resolver_endpoint_type", "current_protocols", "current_type"),
+    [
+        # Omitted protocols and type leave an existing endpoint unchanged.
+        (
+            [{"ip": "192.0.2.1", "subnet_id": "subnet-1"}, {"ip": "192.0.2.2", "subnet_id": "subnet-2"}],
+            None,
+            None,
+            ["Do53", "DoH"],
+            "DUALSTACK",
+        ),
+        # Auto-assigned IP addresses are idempotent.
+        ([{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}], ["Do53"], "IPV4", ["Do53"], "IPV4"),
+    ],
+    ids=["omitted-protocols-and-type", "auto-assigned-addresses"],
+)
+def test_matching_endpoint_is_unchanged(
+    ip_addresses, protocols, resolver_endpoint_type, current_protocols, current_type
+):
     client = Mock()
     module = FakeModule(
         {
             "direction": "OUTBOUND",
-            "ip_addresses": [
-                {"ip": "192.0.2.1", "subnet_id": "subnet-1"},
-                {"ip": "192.0.2.2", "subnet_id": "subnet-2"},
-            ],
+            "ip_addresses": ip_addresses,
             "name": "main",
-            "protocols": None,
+            "protocols": protocols,
             "purge_tags": True,
-            "resolver_endpoint_type": None,
+            "resolver_endpoint_type": resolver_endpoint_type,
             "security_group_ids": ["sg-1"],
             "tags": None,
             "wait": False,
@@ -571,8 +586,8 @@ def test_omitted_protocols_and_type_leave_an_existing_endpoint_unchanged():
             {"Ip": "192.0.2.1", "SubnetId": "subnet-1"},
             {"Ip": "192.0.2.2", "SubnetId": "subnet-2"},
         ],
-        "Protocols": ["Do53", "DoH"],
-        "ResolverEndpointType": "DUALSTACK",
+        "Protocols": current_protocols,
+        "ResolverEndpointType": current_type,
         "SecurityGroupIds": ["sg-1"],
     }
     with (
@@ -584,104 +599,10 @@ def test_omitted_protocols_and_type_leave_an_existing_endpoint_unchanged():
         plugin.ensure_present(client, module)
 
     assert not raised.value.values["changed"]
-    assert raised.value.values["resolver_endpoint"]["protocols"] == ["Do53", "DoH"]
+    assert raised.value.values["resolver_endpoint"]["protocols"] == current_protocols
     client.update_resolver_endpoint.assert_not_called()
-
-
-def test_auto_assigned_ip_addresses_are_idempotent():
-    client = Mock()
-    module = FakeModule(
-        {
-            "direction": "OUTBOUND",
-            "ip_addresses": [
-                {"subnet_id": "subnet-1"},
-                {"subnet_id": "subnet-2"},
-            ],
-            "name": "main",
-            "protocols": ["Do53"],
-            "purge_tags": True,
-            "resolver_endpoint_type": "IPV4",
-            "security_group_ids": ["sg-1"],
-            "tags": None,
-            "wait": False,
-            "wait_timeout": 300,
-        }
-    )
-    current = {
-        "Direction": "OUTBOUND",
-        "Id": "rslvr-1",
-        "IpAddresses": [
-            {"Ip": "192.0.2.1", "SubnetId": "subnet-1"},
-            {"Ip": "192.0.2.2", "SubnetId": "subnet-2"},
-        ],
-        "Protocols": ["Do53"],
-        "ResolverEndpointType": "IPV4",
-        "SecurityGroupIds": ["sg-1"],
-    }
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=current),
-        patch.object(
-            plugin,
-            "resolver_endpoint_with_ip_addresses",
-            side_effect=lambda *args, **kwargs: args[2],
-        ),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert not raised.value.values["changed"]
     client.associate_resolver_endpoint_ip_address.assert_not_called()
     client.disassociate_resolver_endpoint_ip_address.assert_not_called()
-
-
-def test_check_mode_preserves_unchanged_auto_assigned_addresses():
-    module = FakeModule(
-        {
-            "direction": "OUTBOUND",
-            "ip_addresses": [
-                {"subnet_id": "subnet-1"},
-                {"subnet_id": "subnet-2"},
-            ],
-            "name": "main",
-            "protocols": ["DoH"],
-            "purge_tags": True,
-            "resolver_endpoint_type": "IPV4",
-            "security_group_ids": ["sg-1"],
-            "tags": None,
-            "wait": False,
-            "wait_timeout": 300,
-        },
-        check_mode=True,
-    )
-    current = {
-        "Direction": "OUTBOUND",
-        "Id": "rslvr-1",
-        "IpAddresses": [
-            {"Ip": "192.0.2.1", "SubnetId": "subnet-1"},
-            {"Ip": "192.0.2.2", "SubnetId": "subnet-2"},
-        ],
-        "Protocols": ["Do53"],
-        "ResolverEndpointType": "IPV4",
-        "SecurityGroupIds": ["sg-1"],
-    }
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=current),
-        patch.object(
-            plugin,
-            "resolver_endpoint_with_ip_addresses",
-            side_effect=lambda *args, **kwargs: args[2],
-        ),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(Mock(), module)
-
-    assert raised.value.values["changed"]
-    assert raised.value.values["resolver_endpoint"]["ip_addresses"] == [
-        {"ip": "192.0.2.1", "subnet_id": "subnet-1"},
-        {"ip": "192.0.2.2", "subnet_id": "subnet-2"},
-    ]
 
 
 def test_create_token_is_unique_per_create():
@@ -1957,11 +1878,16 @@ def test_tag_only_change_returns_the_stored_security_groups_and_protocols(check_
     client.update_resolver_endpoint.assert_not_called()
 
 
-def test_check_mode_protocol_change_keeps_the_stored_security_groups():
+def test_check_mode_protocol_change_keeps_the_stored_security_groups_and_auto_assigned_addresses():
     client = Mock()
     endpoint = existing_endpoint(SecurityGroupIds=["sg-b", "sg-a"])
     module = FakeModule(
-        endpoint_params(protocols=["DoH", "Do53"], security_group_ids=["sg-b", "sg-a"]),
+        endpoint_params(
+            ip_addresses=[{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}],
+            protocols=["DoH", "Do53"],
+            resolver_endpoint_type="IPV4",
+            security_group_ids=["sg-b", "sg-a"],
+        ),
         check_mode=True,
     )
     with (
@@ -1976,6 +1902,10 @@ def test_check_mode_protocol_change_keeps_the_stored_security_groups():
     assert result["changed"] is True
     assert result["resolver_endpoint"]["protocols"] == ["Do53", "DoH"]
     assert result["resolver_endpoint"]["security_group_ids"] == ["sg-b", "sg-a"]
+    assert result["resolver_endpoint"]["ip_addresses"] == [
+        {"ip": "192.0.2.1", "ip_id": "rni-1", "subnet_id": "subnet-1", "status": "ATTACHED"},
+        {"ip": "192.0.2.2", "ip_id": "rni-2", "subnet_id": "subnet-2", "status": "ATTACHED"},
+    ]
     client.update_resolver_endpoint.assert_not_called()
 
 

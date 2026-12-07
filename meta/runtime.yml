@@ -73,4 +73,12 @@ action_groups:
     - wafv2_ip_set_info
     - wafv2_web_acl_info
     - wafv2_web_acl_logging
+plugin_routing:
+  modules:
+    ses_identity_tokens_info:
+      tombstone:
+        removal_date: '2026-10-04'
+        warning_text: >-
+          Use linuxhq.aws.ses_identity_info to read identities and
+          linuxhq.aws.ses_identity_dkim to manage DKIM tokens.
 ...

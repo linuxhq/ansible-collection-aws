@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
     sdk_error,
 )
 
@@ -41,6 +43,18 @@ def test_module_contract():
 
     assert captured["argument_spec"]["value"]["type"] == "float"
     assert captured["argument_spec"]["context_id"] == {"type": "str"}
+
+
+@pytest.mark.parametrize(
+    ("returned", "shape_name"),
+    [
+        ("current_quota", "ServiceQuota"),
+        ("pending_requests", "RequestedServiceQuotaChange"),
+        ("requested_quota", "RequestedServiceQuotaChange"),
+    ],
+)
+def test_documented_returns_cover_the_sdk_shape(returned, shape_name):
+    assert_documents_shape(documented_returns(plugin)[returned]["contains"], "service-quotas", shape_name)
 
 
 @pytest.mark.parametrize("value", [float("inf"), float("nan")])

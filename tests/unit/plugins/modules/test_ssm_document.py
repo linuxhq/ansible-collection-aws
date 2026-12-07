@@ -503,20 +503,6 @@ def test_failed_document_with_new_content_is_updated():
     client.update_document.assert_called_once()
 
 
-@pytest.mark.parametrize("state", ["active", "deleted"])
-def test_wait_message_names_the_target_state(state):
-    module = FakeModule(params())
-    with (
-        patch.object(plugin, "custom_waiter") as custom_waiter,
-        patch.object(plugin, "run_waiter", side_effect=ModuleFail({})) as run_waiter,
-        pytest.raises(ModuleFail),
-    ):
-        plugin.wait_for_document(Mock(), module, state, "2" if state == "active" else None)
-
-    assert custom_waiter.call_args.args[2] == f"document_{state}"
-    assert run_waiter.call_args.args[2] == f"Unable to wait for AWS Systems Manager document example to become {state}"
-
-
 def test_waiters_stop_on_terminal_states():
     active = {
         acceptor["expected"]: acceptor["state"]
@@ -709,6 +695,7 @@ def test_absent_wait_failure_after_delete_reports_changed():
 
     client.delete_document.assert_called_once_with(Name="example", aws_retry=True)
     assert custom_waiter.call_args.args[2] == "document_deleted"
+    assert run_waiter.call_args.args[2] == "Unable to wait for AWS Systems Manager document example to become deleted"
     assert run_waiter.call_args.kwargs["changed"] is True
 
 
@@ -1246,25 +1233,26 @@ def run_default_version_waits(monotonic, waiter_results):
     with (
         patch.object(plugin, "describe_ssm_document", return_value=None),
         patch.object(plugin, "get_document", side_effect=documents),
-        patch.object(plugin, "custom_waiter", return_value=waiter),
+        patch.object(plugin, "custom_waiter", return_value=waiter) as custom_waiter,
         patch.object(wait_utils.time, "monotonic", side_effect=monotonic),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(Mock(), FakeModule(params(document_version="$DEFAULT", wait_timeout=1800)))
 
-    return raised.value, waiter
+    return raised.value, waiter, custom_waiter
 
 
 def test_sequential_waits_share_one_wait_timeout_budget():
-    _result, waiter = run_default_version_waits([100, 100, 700], [None, sdk_error()])
+    waiter = run_default_version_waits([100, 100, 700], [None, sdk_error()])[1]
 
     assert waiter_configs(waiter) == budget_configs(1800, 1200)
 
 
 def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():
-    result, waiter = run_default_version_waits([100, 100, 1901], [None])
+    result, waiter, custom_waiter = run_default_version_waits([100, 100, 1901], [None])
 
     waiter.wait.assert_called_once()
+    assert custom_waiter.call_args.args[2] == "document_active"
     assert result.values == {
         "changed": False,
         "msg": "Unable to wait for AWS Systems Manager document example to become active",

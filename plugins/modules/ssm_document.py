@@ -439,9 +439,7 @@ def current_document(client, module, document_version=None, deadline=None):
 
     if status in TRANSITIONAL_STATUSES and not module.check_mode:
         # A version that ends Failed is re-read so ensure_present can replace it or report the failure.
-        wait_for_document(
-            client, module, "active", current.get("DocumentVersion"), fail_on_failed=False, deadline=deadline
-        )
+        wait_for_document(client, module, "active", current["DocumentVersion"], fail_on_failed=False, deadline=deadline)
         return get_document(client, module, document_version=document_version)
 
     return current
@@ -485,7 +483,7 @@ def ensure_present(client, module):
     if current is not None and (
         description is None
         or description.get("Status") in TRANSITIONAL_STATUSES + ("Deleting",)
-        or description.get("DocumentVersion") != current.get("DocumentVersion")
+        or description.get("DocumentVersion") != current["DocumentVersion"]
     ):
         # The description belongs to no document, a deleted one, a version that has since settled, or a version that
         # another writer replaced, so describe the document that was read for its current tags and default version.
@@ -493,7 +491,7 @@ def ensure_present(client, module):
 
     if current is not None and tags is not None:
         # Tags belong to the document rather than a version, and DescribeDocument returns them.
-        current["Tags"] = (description or {}).get("Tags", [])
+        current["Tags"] = description["Tags"] if description is not None else []
 
     desired_comparable = {
         "content": module.params["content"],
@@ -557,7 +555,7 @@ def ensure_present(client, module):
         current is not None
         and not resource_changed
         and document_version == "$LATEST"
-        and (description or {}).get("DefaultVersion") != current.get("DocumentVersion")
+        and (description or {}).get("DefaultVersion") != current["DocumentVersion"]
     ):
         default_version_to_promote = current["DocumentVersion"]
 

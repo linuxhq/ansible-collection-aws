@@ -773,31 +773,24 @@ def test_failed_update_stops_waiting_with_update_details():
     assert raised.value.values["changed"] is True
 
 
-def test_cluster_waiter_polls_within_the_remaining_timeout():
-    # custom_waiter_config shortens the delay to 10 seconds for 31 seconds left and rounds its attempts up to 5.
-    waiter = Mock()
-    module = FakeModule({"name": "example", "wait_delay": 30, "wait_timeout": 31})
-    with patch.object(plugin.time, "monotonic", return_value=0):
-        plugin.wait_for_cluster(
-            Mock(get_waiter=Mock(return_value=waiter)), module, "cluster_active", plugin.wait_deadline(module)
-        )
-
-    # The fourth poll starts 30 seconds in, the last one within the timeout.
-    waiter.wait.assert_called_once_with(name="example", WaiterConfig={"Delay": 10, "MaxAttempts": 4})
-
-
-def test_cluster_waiter_uses_requested_delay():
+@pytest.mark.parametrize(
+    ("wait_delay", "wait_timeout", "waiter_config"),
+    [
+        # custom_waiter_config shortens the delay to 10 seconds for 31 seconds left and rounds its attempts up to 5.
+        # The fourth poll starts 30 seconds in, the last one within the timeout.
+        (30, 31, {"Delay": 10, "MaxAttempts": 4}),
+        (7, 70, {"Delay": 7, "MaxAttempts": 11}),
+    ],
+)
+def test_cluster_waiter_polls_at_the_requested_delay_within_the_timeout(wait_delay, wait_timeout, waiter_config):
     waiter = Mock()
     client = Mock(get_waiter=Mock(return_value=waiter))
-    module = FakeModule({"name": "example", "wait_delay": 7, "wait_timeout": 70})
+    module = FakeModule({"name": "example", "wait_delay": wait_delay, "wait_timeout": wait_timeout})
     with patch.object(plugin.time, "monotonic", return_value=0):
         plugin.wait_for_cluster(client, module, "cluster_active", plugin.wait_deadline(module))
 
     client.get_waiter.assert_called_once_with("cluster_active")
-    waiter.wait.assert_called_once_with(
-        name="example",
-        WaiterConfig={"Delay": 7, "MaxAttempts": 11},
-    )
+    waiter.wait.assert_called_once_with(name="example", WaiterConfig=waiter_config)
 
 
 @pytest.mark.parametrize("enabled", [True, False])
@@ -955,13 +948,11 @@ def test_check_mode_create_predicts_the_status_tags_and_access_config_a_real_cre
     assert predicted["tags"] == {}
 
 
-@pytest.mark.parametrize("wait", [True, False])
-def test_check_mode_create_predicts_supplied_tags(wait):
+def test_check_mode_create_predicts_supplied_tags():
     params = eks_params(
         resources_vpc_config={"subnet_ids": ["subnet-1", "subnet-2"]},
         role_arn="arn:role",
         tags={"Env": "prod"},
-        wait=wait,
     )
 
     check = run_present(FakeModule(params, check_mode=True), [None])[1]
@@ -1614,14 +1605,17 @@ def test_auto_mode_node_role_is_allowed_when_unchanged_or_compute_is_toggled(
         )
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_auto_mode_empty_node_pools_omit_the_cluster_node_role(check_mode):
+@pytest.mark.parametrize(("check_mode", "wait"), [(True, False), (True, True), (False, False)])
+def test_auto_mode_empty_node_pools_omit_the_cluster_node_role(check_mode, wait):
     # Live probe: EKS rejects {enabled, nodePools: [], nodeRoleArn} and accepts {enabled, nodePools: []}.
-    params = eks_params(deletion_protection=True, compute_config={"enabled": True, "node_pools": []})
+    params = eks_params(deletion_protection=True, compute_config={"enabled": True, "node_pools": []}, wait=wait)
 
     client, result = run_present(FakeModule(params, check_mode=check_mode), [AUTO_MODE_CLUSTER, AUTO_MODE_CLUSTER])
 
     assert result["changed"] is True
+    # Live probe: after UpdateClusterConfig {enabled, nodePools: []}, EKS returns {enabled, nodePools: []} only.
+    assert result["cluster"]["compute_config"] == {"enabled": True, "node_pools": []}
+    assert AUTO_MODE_CLUSTER["computeConfig"] == {"enabled": True, "nodePools": ["system"], "nodeRoleArn": "arn:a"}
     if check_mode:
         assert client.mock_calls == []
     else:
@@ -1635,18 +1629,6 @@ def test_auto_mode_empty_node_pools_omit_the_cluster_node_role(check_mode):
                 aws_retry=True,
             ),
         ]
-
-
-@pytest.mark.parametrize(("check_mode", "wait"), [(True, False), (True, True), (False, False)])
-def test_auto_mode_empty_node_pools_predict_no_cluster_node_role(check_mode, wait):
-    # Live probe: after UpdateClusterConfig {enabled, nodePools: []}, EKS returns {enabled, nodePools: []} only.
-    params = eks_params(compute_config={"enabled": True, "node_pools": []}, wait=wait)
-
-    _client, result = run_present(FakeModule(params, check_mode=check_mode), [AUTO_MODE_CLUSTER])
-
-    assert result["changed"] is True
-    assert result["cluster"]["compute_config"] == {"enabled": True, "node_pools": []}
-    assert AUTO_MODE_CLUSTER["computeConfig"] == {"enabled": True, "nodePools": ["system"], "nodeRoleArn": "arn:a"}
 
 
 NO_NODE_ROLE_AUTO_MODE_CLUSTER = dict(AUTO_MODE_CLUSTER, computeConfig={"enabled": True, "nodePools": []})

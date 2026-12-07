@@ -456,7 +456,7 @@ def create_prefix_list(client, module, owner_id, desired_prefix_list, desired_en
         # Adding entries does not change tags, and ModifyManagedPrefixList may omit them.
         prefix_list = dict(
             modify_prefix_list(client, module, prefix_list, changed=True, add_entries=batch),
-            Tags=prefix_list.get("Tags", []),
+            Tags=prefix_list["Tags"],
         )
 
     if module.params["wait"]:
@@ -613,7 +613,7 @@ def ensure_present(client, module, owner_id, deadline=None):
 
         tags_to_set, tag_keys_to_unset = ({}, [])
         if tags is not None:
-            current_tags = boto3_tag_list_to_ansible_dict(current.get("Tags", []))
+            current_tags = boto3_tag_list_to_ansible_dict(current["Tags"])
             tags_to_set, tag_keys_to_unset = compare_aws_tags(current_tags, tags, purge_tags=purge_tags)
             # Live: EC2 rejects these keys, after any entry or size change of the same run.
             require_no_reserved_tag_keys(module, tags_to_set)
@@ -636,7 +636,7 @@ def ensure_present(client, module, owner_id, deadline=None):
 
             if entries_changed or resource_changed:
                 # Updates do not change tags, and ModifyManagedPrefixList may omit them.
-                current_tag_list = current.get("Tags", [])
+                current_tag_list = current["Tags"]
                 current, current_entries = update_prefix_list(
                     client,
                     module,

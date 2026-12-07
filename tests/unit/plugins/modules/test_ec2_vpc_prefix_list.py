@@ -216,6 +216,7 @@ def test_entry_replacement_is_one_request_before_shrinking():
         "MaxEntries": 2,
         "PrefixListId": "pl-1",
         "PrefixListName": "main",
+        "Tags": [],
         "Version": 1,
     }
     replaced = dict(initial, Version=2)
@@ -535,6 +536,7 @@ def test_waited_update_fails_when_another_writer_changes_the_prefix_list():
         "MaxEntries": 1,
         "PrefixListId": "pl-old",
         "PrefixListName": "main",
+        "Tags": [],
         "Version": 1,
     }
     grown = dict(current, MaxEntries=2, Version=2)
@@ -852,6 +854,7 @@ def test_add_entries_without_wait_returns_modified_version_and_state():
         "OwnerId": "123456789012",
         "Version": 3,
         "State": "modify-complete",
+        "Tags": [],
     }
     updated = dict(current, Version=4, State="modify-in-progress")
     client = Mock(modify_managed_prefix_list=Mock(return_value={"PrefixList": updated}))
@@ -900,6 +903,8 @@ def prefix_list(**overrides):
             "PrefixListId": "pl-1",
             "PrefixListName": "main",
             "State": "modify-complete",
+            # Live: EC2 returns Tags: [] for an untagged prefix list.
+            "Tags": [],
             "Version": 1,
         },
         **overrides,
