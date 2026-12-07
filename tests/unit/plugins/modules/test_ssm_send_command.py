@@ -10,8 +10,10 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
     assert_module_rejects,
+    documented_returns,
 )
 
 
@@ -75,6 +77,14 @@ def test_module_contract():
     options = assert_module_contract(plugin)
     # Modules return provider data unmodified; callers set task-level no_log for secret parameters.
     assert "no_log" not in options["argument_spec"]["parameters"]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    # The command and its invocations are returned from SendCommand and ListCommandInvocations with every member AWS
+    # sends.
+    returns = documented_returns(plugin)
+    assert_documents_shape(returns["command"]["contains"], "ssm", "Command")
+    assert_documents_shape(returns["command_invocations"]["contains"], "ssm", "CommandInvocation")
 
 
 def test_command_normalization_preserves_compatible_request_keys():

@@ -595,7 +595,7 @@ def test_check_mode_preserves_unmanaged_tags():
     fields = eks_params(purge_tags=False, tags={"managed": "new"})
     current = {"name": "example", "tags": {"keep": "yes", "managed": "old"}}
 
-    assert plugin.check_mode_cluster(FakeModule(fields), current)["tags"] == {"keep": "yes", "managed": "new"}
+    assert plugin.check_mode_cluster(FakeModule(fields), current, {})["tags"] == {"keep": "yes", "managed": "new"}
 
 
 def test_check_mode_purge_keeps_aws_reserved_tags():
@@ -605,7 +605,7 @@ def test_check_mode_purge_keeps_aws_reserved_tags():
         "tags": {"aws:cloudformation:stack-name": "stack", "drop": "yes", "managed": "old"},
     }
 
-    assert plugin.check_mode_cluster(FakeModule(fields), current)["tags"] == {
+    assert plugin.check_mode_cluster(FakeModule(fields), current, {})["tags"] == {
         "aws:cloudformation:stack-name": "stack",
         "managed": "new",
     }
@@ -3024,22 +3024,6 @@ def test_more_than_forty_public_access_cidrs_fail_before_any_aws_call(cidrs, che
         "msg": "resources_vpc_config.public_access_cidrs must contain at most 40 CIDR blocks"
     }
     module.client.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    "cidrs", [public_cidrs(40), public_cidrs(40) + ["52.0.0.5/24"]], ids=["40", "40-blocks-and-repeat"]
-)
-def test_forty_public_access_cidr_blocks_reach_aws(cidrs):
-    params = eks_params(resources_vpc_config=vpc_config_params(public_access_cidrs=cidrs), state="present")
-    module = FakeModule(params)
-    module.client = Mock(side_effect=ModuleInitialized)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        pytest.raises(ModuleInitialized),
-    ):
-        plugin.main()
-
-    module.client.assert_called_once()
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

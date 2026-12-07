@@ -855,12 +855,18 @@ def test_null_selector_is_rejected_before_any_aws_call(module_spec, option, stat
 def test_delete_is_idempotent_and_waits(params, connection, state, changed, sdk_checks):
     connection["State"] = state
     client = Mock()
-    with patch.object(plugin, "wait_for_connection_deleted") as waiter, pytest.raises(ModuleExit) as result:
+    with (
+        patch.object(plugin, "wait_for_connection_deleted") as waiter,
+        patch.object(plugin, "wait_for_attachment_deleted") as attachment_waiter,
+        pytest.raises(ModuleExit) as result,
+    ):
         plugin.ensure_absent(client, FakeModule(params), [connection])
 
     assert result.value.values == {"changed": changed, "vpn_connection": {}}
     assert bool(client.delete_vpn_connection.call_count) == changed
     waiter.assert_called_once_with(client, ANY, "vpn-123", changed=changed)
+    # A connection on a virtual private gateway has no transit gateway attachment to wait for.
+    attachment_waiter.assert_not_called()
     client.get_waiter.assert_not_called()
     if changed:
         sdk_checks.assert_called_once_with(ANY, client, "EC2", {"delete_vpn_connection": ("VpnConnectionId",)})
@@ -943,18 +949,6 @@ def test_transit_gateway_delete_waits_for_the_attachment(params, connection, sdk
         expected["delete_vpn_connection"] = ("VpnConnectionId",)
 
     sdk_checks.assert_called_once_with(ANY, client, "EC2", expected)
-
-
-def test_virtual_private_gateway_delete_does_not_wait_for_an_attachment(params, connection):
-    client = Mock()
-    with (
-        patch.object(plugin, "wait_for_connection_deleted"),
-        patch.object(plugin, "wait_for_attachment_deleted") as attachment_waiter,
-        pytest.raises(ModuleExit),
-    ):
-        plugin.ensure_absent(client, FakeModule(params), [connection])
-
-    attachment_waiter.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -1727,15 +1721,14 @@ def test_wait_failure_after_create_reports_changed(params, connection):
     assert raised.value.values["msg"] == "Unable to wait for VPN connection vpn-123 to become available"
 
 
+def named(connection, connection_id, connection_name):
+    return dict(deepcopy(connection), VpnConnectionId=connection_id, Tags=[{"Key": "Name", "Value": connection_name}])
+
+
 @pytest.mark.parametrize("name, escaped", [("branch-*", r"branch-\*"), ("branch-?", r"branch-\?")])
 def test_name_lookup_treats_wildcard_characters_literally(params, connection, name, escaped):
-    def named(connection_id, connection_name):
-        return dict(
-            deepcopy(connection), VpnConnectionId=connection_id, Tags=[{"Key": "Name", "Value": connection_name}]
-        )
-
-    wildcard_matches = [named("vpn-a", "branch-a"), named("vpn-b", "branch-b")]
-    exact = named("vpn-exact", name)
+    wildcard_matches = [named(connection, "vpn-a", "branch-a"), named(connection, "vpn-b", "branch-b")]
+    exact = named(connection, "vpn-exact", name)
     params.update(name=name)
     client = Mock()
     client.describe_vpn_connections.return_value = {"VpnConnections": wildcard_matches + [exact]}
@@ -1753,15 +1746,10 @@ def test_long_escaped_name_is_looked_up_by_prefix_and_matched_exactly(params, co
     # Live, EC2 rejects a filter value over 255 characters, and escaping the * makes this name 256.
     name = "a" * 254 + "*"
 
-    def named(connection_id, connection_name):
-        return dict(
-            deepcopy(connection), VpnConnectionId=connection_id, Tags=[{"Key": "Name", "Value": connection_name}]
-        )
-
-    exact = named("vpn-exact", name)
+    exact = named(connection, "vpn-exact", name)
     params.update(name=name)
     client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [named("vpn-a", "a" * 255), exact]}
+    client.describe_vpn_connections.return_value = {"VpnConnections": [named(connection, "vpn-a", "a" * 255), exact]}
     assert plugin.find_connections(client, FakeModule(params)) == [exact]
     client.describe_vpn_connections.assert_called_once_with(
         Filters=[{"Name": "tag:Name", "Values": ["a" * 254 + "*"]}], aws_retry=True

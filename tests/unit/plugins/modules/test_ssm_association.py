@@ -127,11 +127,12 @@ def test_association_deleted_after_the_listing_is_created_again():
     ensure_present.assert_called_once_with(module.client(), module, None)
 
 
-def test_absent_check_mode_predicts_the_delete():
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_absent_deletes_the_association_and_check_mode_predicts_it(check_mode):
     client = Mock()
     with pytest.raises(ModuleExit) as raised:
         plugin.ensure_absent(
-            client, FakeModule(params(state="absent"), check_mode=True), {"AssociationId": "association-1"}
+            client, FakeModule(params(state="absent"), check_mode=check_mode), {"AssociationId": "association-1"}
         )
 
     assert raised.value.values == {
@@ -140,7 +141,10 @@ def test_absent_check_mode_predicts_the_delete():
         "name": "document",
         "state": "absent",
     }
-    client.delete_association.assert_not_called()
+    if check_mode:
+        client.delete_association.assert_not_called()
+    else:
+        client.delete_association.assert_called_once_with(AssociationId="association-1", aws_retry=True)
 
 
 def test_documented_returns_cover_the_sdk_shape():
@@ -567,7 +571,10 @@ def test_association_result_preserves_parameter_and_status_names():
     }
 
 
-def test_tag_failure_after_update_reports_changed():
+@pytest.mark.parametrize(
+    ("schedule_expression", "changed"), [("rate(2 hours)", True), ("rate(1 hour)", False)], ids=["update", "tags-only"]
+)
+def test_tag_failure_reports_whether_the_association_was_updated(schedule_expression, changed):
     client = Mock(
         list_tags_for_resource=Mock(return_value={"TagList": []}),
         update_association=Mock(return_value={"AssociationDescription": current_association(AssociationVersion="2")}),
@@ -575,11 +582,12 @@ def test_tag_failure_after_update_reports_changed():
     client.add_tags_to_resource.side_effect = ClientError(
         {"Error": {"Code": "InvalidResourceId", "Message": "no"}}, "AddTagsToResource"
     )
-    module = FakeModule(params(schedule_expression="rate(2 hours)", tags={"Name": "example"}))
+    module = FakeModule(params(schedule_expression=schedule_expression, tags={"Name": "example"}))
     result = run_present(client, module, current_association())
 
-    assert result.values["changed"] is True
+    assert result.values["changed"] is changed
     assert result.values["msg"] == "Unable to tag AWS Systems Manager association association-1"
+    assert client.update_association.called is changed
 
 
 def test_update_reuses_tags_read_before_the_update():
@@ -626,17 +634,6 @@ def test_tag_only_change_tags_the_association_without_updating_it(check_mode):
             Tags=[{"Key": "Name", "Value": "example"}],
             aws_retry=True,
         )
-
-
-def test_tag_failure_without_update_reports_unchanged():
-    client = Mock(list_tags_for_resource=Mock(return_value={"TagList": []}))
-    client.add_tags_to_resource.side_effect = ClientError(
-        {"Error": {"Code": "InvalidResourceId", "Message": "no"}}, "AddTagsToResource"
-    )
-    result = run_present(client, FakeModule(params(tags={"Name": "example"})), current_association())
-
-    assert result.values["changed"] is False
-    client.update_association.assert_not_called()
 
 
 def run_update(current, **overrides):

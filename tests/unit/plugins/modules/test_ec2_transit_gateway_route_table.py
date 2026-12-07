@@ -1599,8 +1599,8 @@ def listed_by_state(route_tables):
     return query
 
 
-def named_table(table_id, state):
-    return {"State": state, "Tags": [{"Key": "Name", "Value": "main"}], "TransitGatewayRouteTableId": table_id}
+def named_table(table_id, state, name="main"):
+    return {"State": state, "Tags": [{"Key": "Name", "Value": name}], "TransitGatewayRouteTableId": table_id}
 
 
 @pytest.mark.parametrize(
@@ -1682,15 +1682,8 @@ def test_untagged_route_table_result_omits_tags_as_documented():
 
 @pytest.mark.parametrize("name, escaped", [("web-*", r"web-\*"), ("web-?", r"web-\?")])
 def test_name_lookup_treats_wildcard_characters_literally(name, escaped):
-    def table(table_id, table_name):
-        return {
-            "TransitGatewayRouteTableId": table_id,
-            "State": "available",
-            "Tags": [{"Key": "Name", "Value": table_name}],
-        }
-
-    wildcard_matches = [table("tgw-rtb-a", "web-a"), table("tgw-rtb-b", "web-b")]
-    exact = table("tgw-rtb-exact", name)
+    wildcard_matches = [named_table("tgw-rtb-a", "available", "web-a"), named_table("tgw-rtb-b", "available", "web-b")]
+    exact = named_table("tgw-rtb-exact", "available", name)
     module = FakeModule({"transit_gateway_route_table_id": None, "transit_gateway_id": None, "name": name})
     with patch.object(plugin, "query_list", return_value=wildcard_matches + [exact]) as query:
         assert plugin.find_route_table(Mock(), module) == exact
@@ -1705,16 +1698,11 @@ def test_long_escaped_name_is_looked_up_by_prefix_and_matched_exactly():
     # Live, EC2 rejects a filter value over 255 characters, and escaping the * makes this name 256.
     name = "a" * 254 + "*"
 
-    def table(table_id, table_name):
-        return {
-            "TransitGatewayRouteTableId": table_id,
-            "State": "available",
-            "Tags": [{"Key": "Name", "Value": table_name}],
-        }
-
-    exact = table("tgw-rtb-exact", name)
+    exact = named_table("tgw-rtb-exact", "available", name)
     module = FakeModule({"transit_gateway_route_table_id": None, "transit_gateway_id": None, "name": name})
-    with patch.object(plugin, "query_list", return_value=[table("tgw-rtb-a", "a" * 255), exact]) as query:
+    with patch.object(
+        plugin, "query_list", return_value=[named_table("tgw-rtb-a", "available", "a" * 255), exact]
+    ) as query:
         assert plugin.find_route_table(Mock(), module) == exact
 
     assert {"Name": "tag:Name", "Values": ["a" * 254 + "*"]} in query.call_args.kwargs["Filters"]

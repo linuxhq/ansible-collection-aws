@@ -390,7 +390,7 @@ def wait_for_document(client, module, state, document_version=None, changed=Fals
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, changed=changed, msg=f"Unable to describe AWS Systems Manager document {name}")
 
-    if response["Document"].get("Status") == "Failed":
+    if response["Document"]["Status"] == "Failed":
         fail_failed_document(module, response["Document"], changed=changed)
 
 
@@ -400,7 +400,7 @@ def ensure_absent(client, module):
     # The document is deleted as a whole, so any version that still exists identifies it.
     # DescribeDocument serves every format, while GetDocument cannot read a TEXT document as JSON.
     current = describe_ssm_document(module, client, name, DocumentVersion="$LATEST")
-    changed = current is not None and current.get("Status") != "Deleting"
+    changed = current is not None and current["Status"] != "Deleting"
 
     if current is not None and not module.check_mode:
         if changed:
@@ -428,7 +428,7 @@ def ensure_absent(client, module):
 def current_document(client, module, document_version=None, deadline=None):
     """Read the document version, settling transitional and deleting states outside check mode."""
     current = get_document(client, module, document_version=document_version)
-    status = (current or {}).get("Status")
+    status = current["Status"] if current is not None else None
 
     if status == "Deleting":
         if module.check_mode:
@@ -454,7 +454,7 @@ def require_json_readable(client, module, deadline=None):
     name = module.params["name"]
     existing = describe_ssm_document(module, client, name, DocumentVersion=module.params["document_version"])
     if existing is not None and existing["DocumentFormat"] == "TEXT":
-        if existing.get("Status") == "Deleting":
+        if existing["Status"] == "Deleting":
             if not module.check_mode:
                 wait_for_document(client, module, "deleted", deadline=deadline)
 
@@ -482,8 +482,8 @@ def ensure_present(client, module):
     current = current_document(client, module, deadline=deadline) if readable else None
     if current is not None and (
         description is None
-        or description.get("Status") in TRANSITIONAL_STATUSES + ("Deleting",)
-        or description.get("DocumentVersion") != current["DocumentVersion"]
+        or description["Status"] in TRANSITIONAL_STATUSES + ("Deleting",)
+        or description["DocumentVersion"] != current["DocumentVersion"]
     ):
         # The description belongs to no document, a deleted one, a version that has since settled, or a version that
         # another writer replaced, so describe the document that was read for its current tags and default version.
@@ -525,7 +525,7 @@ def ensure_present(client, module):
             )
 
         resource_changed = changed
-        if not changed and current.get("Status") == "Failed":
+        if not changed and current["Status"] == "Failed":
             fail_failed_document(module, current)
 
     default_version_to_promote = None
@@ -539,7 +539,7 @@ def ensure_present(client, module):
             )
 
         if same_json(comparable_document(latest), desired_comparable):
-            if latest.get("Status") == "Failed":
+            if latest["Status"] == "Failed":
                 fail_failed_document(module, latest)
 
             default_version_to_promote = latest["DocumentVersion"]

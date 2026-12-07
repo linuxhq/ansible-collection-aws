@@ -402,14 +402,8 @@ def test_immutable_changes_preserve_rule(check_mode, field, current):
         check_mode=check_mode,
     )
     client = Mock()
-    if field == "rule_type":
-        # Exercise the real name lookup so the non-FORWARD rule is not rejected as incomplete.
-        lookup = patch.object(plugin, "query_list", return_value=[current])
-    else:
-        lookup = patch.object(plugin, "get_resolver_rule_by_name", return_value=current)
-
     with (
-        lookup,
+        patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
         patch.object(route53_resolver_utils, "query_list", return_value=[]),
         pytest.raises(ModuleFail) as raised,
     ):

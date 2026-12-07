@@ -138,7 +138,7 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
 
 
 def subnet_group_tags(client, module, subnet_group):
-    arn = subnet_group.get("DBSubnetGroupArn")
+    arn = subnet_group["DBSubnetGroupArn"]
     try:
         response = client.list_tags_for_resource(ResourceName=arn, aws_retry=True)
     except is_boto3_error_code("InvalidParameterValue"):
@@ -148,7 +148,7 @@ def subnet_group_tags(client, module, subnet_group):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to list tags for AWS RDS DB subnet group {arn}")
 
-    return boto3_tag_list_to_ansible_dict(response.get("TagList", []))
+    return boto3_tag_list_to_ansible_dict(response["TagList"])
 
 
 def main():
