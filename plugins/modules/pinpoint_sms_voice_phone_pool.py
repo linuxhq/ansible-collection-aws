@@ -602,8 +602,8 @@ def ensure_absent(client, module):
 
         if current.get("Status") != "ACTIVE":
             current = wait_for_pool_active(client, module, pool_id, changed=mutated)
-            if current.get("Status") == "DELETING":
-                exit_result(module, True, current)
+            if not current or current["Status"] == "DELETING":
+                exit_result(module, True, current or None)
 
         try:
             response = client.delete_pool(

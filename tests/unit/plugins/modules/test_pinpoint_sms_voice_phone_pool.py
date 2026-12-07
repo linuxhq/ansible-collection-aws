@@ -708,22 +708,23 @@ def test_absent_stops_when_wait_observes_external_deletion(waited):
     client.delete_pool.assert_not_called()
 
 
-def test_absent_reports_changed_when_pool_is_deleted_elsewhere_after_disabling_protection():
+# The wait returns {} once the pool is gone, and the DELETING pool while it is still described.
+@pytest.mark.parametrize("waited", [{}, {"PoolId": "pool-1", "Status": "DELETING"}], ids=["gone", "deleting"])
+def test_absent_reports_changed_when_pool_is_deleted_elsewhere_after_disabling_protection(waited):
     client = notify_client(supported=False)
     client.update_pool.return_value = active_pool(DeletionProtectionEnabled=False, Status="UPDATING")
     module = FakeModule(main_params(pool_id="pool-1", state="absent"))
     with (
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "describe_pools", return_value=[active_pool(DeletionProtectionEnabled=True)]),
-        patch.object(
-            plugin, "wait_for_pool_active", return_value={"PoolId": "pool-1", "Status": "DELETING"}
-        ) as wait_for_pool_active,
+        patch.object(plugin, "wait_for_pool_active", return_value=waited) as wait_for_pool_active,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_absent(client, module)
 
     # Deletion protection was already disabled, so the run changed the pool even though another actor deleted it.
     assert raised.value.values["changed"] is True
+    assert ("pool" in raised.value.values) is bool(waited)
     wait_for_pool_active.assert_called_once_with(client, module, "pool-1", changed=True)
     client.update_pool.assert_called_once_with(PoolId="pool-1", DeletionProtectionEnabled=False, aws_retry=True)
     client.delete_pool.assert_not_called()

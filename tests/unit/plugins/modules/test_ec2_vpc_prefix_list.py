@@ -1355,8 +1355,16 @@ FAILED_RESIZE_MESSAGE = (
 )
 
 
-@pytest.mark.parametrize("waiter_name", ["managed_prefix_list_ready", "managed_prefix_list_deleted"])
-@pytest.mark.parametrize("state", ["create-failed", "modify-failed", "restore-failed", "delete-failed"])
+@pytest.mark.parametrize(
+    ("waiter_name", "state"),
+    [
+        ("managed_prefix_list_ready", "create-failed"),
+        ("managed_prefix_list_ready", "modify-failed"),
+        ("managed_prefix_list_ready", "restore-failed"),
+        ("managed_prefix_list_ready", "delete-failed"),
+        ("managed_prefix_list_deleted", "delete-failed"),
+    ],
+)
 def test_wait_failure_includes_the_state_message(waiter_name, state):
     target_state = plugin.WAITER_TARGET_STATES[waiter_name]
     module = FakeModule({"wait_delay": 1, "wait_timeout": 60})

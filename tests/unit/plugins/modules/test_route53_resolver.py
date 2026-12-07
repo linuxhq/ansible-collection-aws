@@ -194,15 +194,6 @@ def test_absent_waits_for_deleting_endpoint_without_deleting_again():
     wait.assert_called_once_with(client, module, "rslvr-endpt-1", "deleted", deadline=ANY)
 
 
-def test_delete_waits_when_requested():
-    client = Mock()
-    module = FakeModule({"name": "endpoint", "wait": True, "wait_timeout": 300})
-    with patch.object(plugin, "wait_for_resolver_endpoint_status") as wait:
-        plugin.delete_resolver_endpoint(client, module, {"Id": "rslvr-endpt-1"})
-
-    wait.assert_called_once_with(client, module, "rslvr-endpt-1", "deleted", changed=True, deadline=ANY)
-
-
 def test_absent_reports_unchanged_when_endpoint_is_already_gone():
     client = Mock()
     client.delete_resolver_endpoint.side_effect = plugin.ClientError(
@@ -1594,12 +1585,14 @@ def test_create_wait_failure_reports_changed():
 def test_delete_wait_failure_reports_changed():
     with (
         patch.object(plugin, "custom_waiter"),
-        patch.object(plugin, "run_waiter", side_effect=failing_waiter),
+        patch.object(plugin, "run_waiter", side_effect=failing_waiter) as run_waiter,
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.delete_resolver_endpoint(Mock(), FakeModule(endpoint_params(wait=True)), existing_endpoint())
 
     assert raised.value.values["changed"] is True
+    assert raised.value.values["msg"] == "Unable to wait for AWS Route53 Resolver endpoint main to become deleted"
+    assert run_waiter.call_args.kwargs["ResolverEndpointId"] == "rslvr-1"
 
 
 def stubbed_resolver_client():

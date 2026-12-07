@@ -57,7 +57,7 @@ def run(module, **require_client_methods):
 
 
 def test_equivalent_targets_are_sent_once():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(
         send_params(
             instance_ids=None,
@@ -162,7 +162,7 @@ def test_wait_returns_terminal_command_and_invocations():
 
 
 def test_wait_retries_empty_invocations_when_targets_exist():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
     command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 1}
     with (
@@ -185,7 +185,7 @@ def test_wait_retries_empty_invocations_when_targets_exist():
 
 
 def test_wait_retries_when_an_invocation_has_no_status():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(instance_ids=["i-1", "i-2"], wait=True), client=client)
     command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 2}
     with (
@@ -213,7 +213,7 @@ def test_wait_retries_when_an_invocation_has_no_status():
 
 
 def test_successful_command_without_matched_targets_warns():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
     module.warn = Mock()
     with (
@@ -235,7 +235,7 @@ def test_successful_command_without_matched_targets_warns():
 
 
 def test_failed_command_is_not_hidden_by_successful_invocations():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with (
         patch_time(0, 1),
@@ -256,7 +256,7 @@ def test_failed_command_is_not_hidden_by_successful_invocations():
 
 @pytest.mark.parametrize("status", ["Cancelled", "Failed", "TimedOut"])
 def test_unsuccessful_command_without_invocations_fails(status):
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with (
         patch_time(0, 1),
@@ -311,19 +311,19 @@ def test_client_methods_are_checked_before_sending():
 
 
 def test_timeout_before_first_poll_returns_empty_invocations():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
     with patch_time(0, 11):
         result = run(module)[0]
 
     assert isinstance(result, ModuleFail)
     assert result.values["command_invocations"] == []
-    assert result.values["status"] is None
+    assert result.values["status"] == "Pending"
     assert result.values["msg"] == "Timed out waiting for AWS Systems Manager command command-1"
 
 
 def test_wait_sleep_is_bounded_by_remaining_timeout():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1"}}))
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True, wait_delay=5, wait_timeout=10), client=client)
     with (
         patch_time(0, 9, 9.75, 10) as mocked_time,

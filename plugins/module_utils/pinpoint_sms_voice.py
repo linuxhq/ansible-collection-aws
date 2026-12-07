@@ -38,7 +38,7 @@ def is_replayed_deleted_resource(lookup, deleted_status):
     for attempt in range(REPLAY_CHECKS):
         found = lookup()
         if found is not None:
-            return found.get("Status") == deleted_status
+            return found["Status"] == deleted_status
 
         if attempt < REPLAY_CHECKS - 1:
             time.sleep(REPLAY_CHECK_DELAY)

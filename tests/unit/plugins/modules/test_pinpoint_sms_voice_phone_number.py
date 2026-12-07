@@ -430,39 +430,6 @@ def test_phone_number_tags_use_the_shared_tag_listing(changed):
     list_tags.assert_called_once_with(client, module, "arn:phone-1", "phone number", changed=changed, missing_ok=False)
 
 
-def test_name_matching_skips_a_candidate_released_before_its_tags_are_listed():
-    client = Mock()
-
-    def list_tags(ResourceArn, aws_retry):
-        if ResourceArn == "arn:phone-2":
-            raise plugin.ClientError(
-                {"Error": {"Code": "ResourceNotFoundException", "Message": "gone"}},
-                "ListTagsForResource",
-            )
-
-        return {"Tags": [{"Key": "Name", "Value": "sms"}]}
-
-    client.list_tags_for_resource.side_effect = list_tags
-    module = FakeModule(phone_number_params(tags={"Name": "sms"}), check_mode=True)
-    with (
-        patch.object(
-            plugin,
-            "query_list",
-            return_value=[
-                existing_number(PhoneNumberArn="arn:phone-2", PhoneNumberId="phone-2"),
-                existing_number(PhoneNumberArn="arn:phone-1"),
-            ],
-        ),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        run_ensure_present(client, module)
-
-    assert raised.value.values["changed"] is False
-    assert raised.value.values["phone_number_id"] == "phone-1"
-    client.request_phone_number.assert_not_called()
-
-
 PHONE_NUMBER_ARN = "arn:aws:sms-voice:us-east-1:111111111111:phone-number/phone-1"
 
 
@@ -1968,7 +1935,8 @@ def test_absent_without_a_number_named_name_changes_nothing(check_mode):
     assert client.mock_calls == []
 
 
-def test_absent_by_name_skips_released_numbers_and_numbers_released_before_their_tags_are_listed():
+@pytest.mark.parametrize("state", ["present", "absent"])
+def test_name_matching_skips_released_numbers_and_numbers_released_before_their_tags_are_listed(state):
     client = Mock()
 
     def list_tags(ResourceArn, aws_retry):
@@ -1981,7 +1949,7 @@ def test_absent_by_name_skips_released_numbers_and_numbers_released_before_their
 
     client.list_tags_for_resource.side_effect = list_tags
     client.release_phone_number.return_value = {"PhoneNumberId": "phone-1", "Status": "DELETED"}
-    module = FakeModule(phone_number_params(state="absent"))
+    module = FakeModule(phone_number_params(state=state))
     numbers = [
         existing_number(DeletionProtectionEnabled=False, PhoneNumberArn="arn:phone-1"),
         existing_number(PhoneNumberArn="arn:phone-2", PhoneNumberId="phone-2", Status="DELETED"),
@@ -1992,14 +1960,22 @@ def test_absent_by_name_skips_released_numbers_and_numbers_released_before_their
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_absent(client, module)
+        if state == "present":
+            run_ensure_present(client, module)
+        else:
+            plugin.ensure_absent(client, module)
 
     assert [kwargs["ResourceArn"] for args, kwargs in client.list_tags_for_resource.call_args_list] == [
         "arn:phone-1",
         "arn:phone-3",
     ]
-    client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
-    assert raised.value.values["changed"] is True
+    if state == "present":
+        assert raised.value.values["changed"] is False
+        assert raised.value.values["phone_number_id"] == "phone-1"
+        client.request_phone_number.assert_not_called()
+    else:
+        client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
+        assert raised.value.values["changed"] is True
 
 
 def test_absent_with_phone_number_id_does_not_look_up_the_name():

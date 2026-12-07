@@ -108,28 +108,26 @@ def test_empty_context_id_fails_before_any_aws_call(check_mode):
     require_client_methods.assert_not_called()
 
 
-def test_validate_current_quota_rejects_a_missing_value():
-    with pytest.raises(ModuleFail) as raised:
-        plugin.validate_current_quota(FakeModule({}), {"Adjustable": True}, "ec2/L-1")
-
-    assert raised.value.values["msg"] == "AWS service quota ec2/L-1 did not return a valid value"
-
-
 @pytest.mark.parametrize(
-    ("error_reason", "suffix"),
+    ("quota", "suffix"),
     [
         (
-            {"ErrorCode": "DEPENDENCY_ACCESS_DENIED_ERROR", "ErrorMessage": "Access denied for ec2"},
+            {
+                "ErrorReason": {
+                    "ErrorCode": "DEPENDENCY_ACCESS_DENIED_ERROR",
+                    "ErrorMessage": "Access denied for ec2",
+                }
+            },
             ": DEPENDENCY_ACCESS_DENIED_ERROR: Access denied for ec2",
         ),
-        ({"ErrorCode": "DEPENDENCY_THROTTLING_ERROR"}, ": DEPENDENCY_THROTTLING_ERROR"),
-        ({}, ""),
+        ({"ErrorReason": {"ErrorCode": "DEPENDENCY_THROTTLING_ERROR"}}, ": DEPENDENCY_THROTTLING_ERROR"),
+        ({"Adjustable": True}, ""),
     ],
-    ids=["code-and-message", "code-only", "empty"],
+    ids=["code-and-message", "code-only", "missing"],
 )
-def test_validate_current_quota_names_the_error_reason(error_reason, suffix):
+def test_validate_current_quota_names_the_error_reason(quota, suffix):
     with pytest.raises(ModuleFail) as raised:
-        plugin.validate_current_quota(FakeModule({}), {"ErrorReason": error_reason}, "ec2/L-1")
+        plugin.validate_current_quota(FakeModule({}), quota, "ec2/L-1")
 
     assert raised.value.values["msg"] == f"AWS service quota ec2/L-1 did not return a valid value{suffix}"
 

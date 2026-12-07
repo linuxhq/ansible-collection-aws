@@ -786,7 +786,7 @@ def ensure_present(client, module):
         for flow_log in superseded_flow_logs:
             if flow_log.get("ResourceId") == resource_id:
                 replaced = flow_log
-                replaced_tags.update(boto3_tag_list_to_ansible_dict(flow_log.get("Tags", [])))
+                replaced_tags.update(boto3_tag_list_to_ansible_dict(flow_log["Tags"]))
                 # It also keeps the settings the task omits; as with tags, the last replaced flow log wins.
                 created_settings[resource_id] = replacement_settings(create_settings, flow_log)
 
@@ -831,7 +831,7 @@ def ensure_present(client, module):
     tags_changed = []
     if tags is not None:
         for flow_log in current:
-            current_tags = boto3_tag_list_to_ansible_dict(flow_log.get("Tags", []))
+            current_tags = boto3_tag_list_to_ansible_dict(flow_log["Tags"])
             tags_to_set, tag_keys_to_unset = compare_aws_tags(
                 current_tags,
                 tags,

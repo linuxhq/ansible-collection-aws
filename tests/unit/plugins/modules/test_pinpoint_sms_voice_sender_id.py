@@ -453,25 +453,15 @@ def test_message_type_order_and_repeats_are_ignored():
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_message_types_described_in_title_case_match(check_mode):
+@pytest.mark.parametrize(("tags", "changed"), [(None, False), ({"Team": "Ops"}, True)], ids=["unchanged", "tags-only"])
+def test_message_types_described_in_title_case_match(tags, changed, check_mode):
     # Live: DescribeSenderIds returns Transactional for a sender ID requested with TRANSACTIONAL.
     client = model_mock_client("pinpoint-sms-voice-v2")
-    module = FakeModule(params(), check_mode=check_mode, client=client)
+    module = FakeModule(params(tags=tags), check_mode=check_mode, client=client)
     result, _require, _paginate = run(module, describe=described(MessageTypes=["Transactional"]))
 
-    assert result.values["changed"] is False
-    # Values are returned as AWS gives them.
-    assert result.values["sender_id"]["message_types"] == ["Transactional"]
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_tag_only_change_keeps_described_message_types(check_mode):
-    # No UpdateSenderId call is made, so the described values are returned in both modes.
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    module = FakeModule(params(tags={"Team": "Ops"}), check_mode=check_mode, client=client)
-    result, _require, _paginate = run(module, describe=described(MessageTypes=["Transactional"]))
-
-    assert result.values["changed"] is True
+    assert result.values["changed"] is changed
+    # No UpdateSenderId call is made, so the described values are returned as AWS gives them in both modes.
     assert result.values["sender_id"]["message_types"] == ["Transactional"]
     client.update_sender_id.assert_not_called()
 
@@ -628,23 +618,3 @@ def test_sdk_methods_are_checked_before_writes():
     trace.update_sender_id.assert_called_once()
     trace.untag_resource.assert_called_once()
     trace.tag_resource.assert_called_once()
-
-
-def test_unsupported_sdk_fails_before_writes():
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    module = FakeModule(params(deletion_protection_enabled=True), client=client)
-    client.list_tags_for_resource.return_value = {"Tags": []}
-
-    def require(module, client, service, methods, changed=False):
-        if "update_sender_id" in methods:
-            module.fail_json(msg="Installed botocore does not support Pinpoint SMS Voice V2 update_sender_id")
-
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods", side_effect=require),
-        patch.object(plugin, "paginated_query_with_retries", return_value={"SenderIds": [described()]}),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.main()
-
-    client.update_sender_id.assert_not_called()

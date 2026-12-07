@@ -434,13 +434,10 @@ def validate_current_quota(module, quota, identifier):
     if quota.get("Value") is None:
         msg = f"AWS service quota {identifier} did not return a valid value"
         # ErrorReason explains why Service Quotas could not read the value from the owning service.
-        error_reason = quota.get("ErrorReason")
-        if error_reason:
-            details = [
-                str(error_reason[key]) for key in ("ErrorCode", "ErrorMessage") if error_reason.get(key) is not None
-            ]
-            if details:
-                msg = f"{msg}: {': '.join(details)}"
+        error_reason = quota.get("ErrorReason", {})
+        details = [error_reason[key] for key in ("ErrorCode", "ErrorMessage") if key in error_reason]
+        if details:
+            msg = f"{msg}: {': '.join(details)}"
 
         module.fail_json(msg=msg)
 
