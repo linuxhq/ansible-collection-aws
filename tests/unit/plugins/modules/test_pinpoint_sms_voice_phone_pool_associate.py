@@ -22,35 +22,40 @@ def test_module_contract():
     assert "required" not in options["argument_spec"]["iso_country_code"]
 
 
-def test_list_capability_includes_pagination_parameters():
-    module = FakeModule(
-        associate_params(iso_country_code=None, origination_identity="sender-1"),
-        client=Mock(),
-    )
+LIST = {"list_pool_origination_identities": ("PoolId", "NextToken")}
+
+
+@pytest.mark.parametrize(
+    "overrides, expected",
+    [
+        (
+            {"iso_country_code": None, "origination_identity": "sender-1"},
+            dict(LIST, associate_origination_identity=("OriginationIdentity", "PoolId")),
+        ),
+        # Only a pool's last identity is checked with DescribePools, so ensure_absent checks it there.
+        (
+            {"iso_country_code": None, "state": "absent"},
+            dict(LIST, disassociate_origination_identity=("OriginationIdentity", "PoolId")),
+        ),
+        # A disassociation never sends the client token.
+        (
+            {"client_token": "token-1", "state": "absent"},
+            dict(LIST, disassociate_origination_identity=("IsoCountryCode", "OriginationIdentity", "PoolId")),
+        ),
+    ],
+)
+def test_main_checks_only_the_methods_it_can_send(overrides, expected):
+    client = Mock()
+    module = FakeModule(associate_params(**overrides), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "ensure_present"),
-    ):
-        plugin.main()
-
-    assert require.call_args.args[3]["list_pool_origination_identities"] == ("PoolId", "NextToken")
-
-
-def test_absent_capabilities_leave_describe_pools_to_the_last_identity_check():
-    module = FakeModule(
-        associate_params(iso_country_code=None, state="absent"),
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "ensure_absent"),
     ):
         plugin.main()
 
-    # Only a pool's last identity is checked with DescribePools, so ensure_absent checks it there.
-    assert "describe_pools" not in require.call_args.args[3]
+    require.assert_called_once_with(module, client, "Pinpoint SMS Voice V2", expected)
 
 
 def test_association_matches_id_or_arn():
@@ -697,21 +702,6 @@ def test_absent_does_not_send_the_client_token():
         aws_retry=True,
     )
     assert raised.value.values["changed"] is True
-
-
-def test_absent_capabilities_do_not_require_the_client_token():
-    module = FakeModule(
-        associate_params(client_token="token-1", state="absent"),
-        client=Mock(),
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "ensure_absent"),
-    ):
-        plugin.main()
-
-    assert "ClientToken" not in require.call_args.args[3]["disassociate_origination_identity"]
 
 
 PHONE_NUMBER_ID = "phone-720f0a64a09b4e1ebdcc8273b27bd3fc"

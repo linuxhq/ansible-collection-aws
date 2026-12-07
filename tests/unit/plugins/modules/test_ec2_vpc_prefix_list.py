@@ -81,49 +81,6 @@ def test_entries_are_normalized_and_sorted():
     ]
 
 
-def test_entry_changes_include_current_prefix_list_version():
-    client = Mock()
-    client.modify_managed_prefix_list.return_value = {
-        "PrefixList": {
-            "AddressFamily": "IPv4",
-            "MaxEntries": 2,
-            "OwnerId": "123456789012",
-            "PrefixListId": "pl-1",
-            "PrefixListName": "main",
-            "State": "modify-in-progress",
-            "Version": 4,
-        }
-    }
-    module = FakeModule({"name": "main"})
-    with patch.object(plugin, "require_client_methods") as require:
-        plugin.modify_prefix_list(
-            client,
-            module,
-            {"PrefixListId": "pl-1", "Version": 3},
-            add_entries=[{"cidr": "192.0.2.0/24"}],
-        )
-
-    require.assert_called_once_with(
-        module,
-        client,
-        "EC2",
-        {
-            "modify_managed_prefix_list": (
-                "PrefixListId",
-                "CurrentVersion",
-                "AddEntries",
-            )
-        },
-        changed=False,
-    )
-    client.modify_managed_prefix_list.assert_called_once_with(
-        AddEntries=[{"Cidr": "192.0.2.0/24"}],
-        CurrentVersion=3,
-        PrefixListId="pl-1",
-        aws_retry=True,
-    )
-
-
 def test_create_without_wait_returns_the_create_response():
     client = Mock(
         create_managed_prefix_list=Mock(
@@ -910,13 +867,22 @@ def test_add_entries_without_wait_returns_modified_version_and_state():
     )
     with (
         patch.object(plugin, "get_current", return_value=(current, [{"Cidr": "10.0.0.0/8"}])),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods") as require,
         patch.object(plugin, "wait_for_ready_state") as wait,
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module, OWNER)
 
     assert result.value.values["changed"] is True
+    assert [checked for checked in require.call_args_list if "modify_managed_prefix_list" in checked.args[3]] == [
+        call(
+            module,
+            client,
+            "EC2",
+            {"modify_managed_prefix_list": ("PrefixListId", "CurrentVersion", "AddEntries")},
+            changed=False,
+        )
+    ]
     assert result.value.values["prefix_list"]["version"] == 4
     assert result.value.values["prefix_list"]["state"] == "modify-in-progress"
     client.modify_managed_prefix_list.assert_called_once_with(

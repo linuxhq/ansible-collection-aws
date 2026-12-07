@@ -1,0 +1,12 @@
+---
+bugfixes:
+  - ssm_association - fail at once, naming the association, when it is deleted while waiting for its updated version instead of waiting until the timeout.
+trivial:
+  - glue_connection_info - read the authentication configuration and OAuth2 properties with dict.get defaults.
+  - route53_resolver - read the creation defaults for the endpoint direction directly; every direction has them.
+  - sns module utilities - read the SMS attributes directly; GetSMSAttributes always returns them.
+  - sqs_queue_info - read the queue attributes directly; GetQueueAttributes always returns them.
+  - ssm_association - read the current tags and the described association version directly.
+  - ssm_document - read the document content and the current tags directly.
+  - ssm_send_command - build the command lookup failure message once before polling.
+  - Merge or remove duplicate unit tests.

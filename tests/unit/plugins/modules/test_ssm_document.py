@@ -574,15 +574,6 @@ def test_absent_tolerates_document_disappearing_during_delete():
     assert result.values["changed"]
 
 
-def test_absent_waits_for_deletion():
-    client = Mock()
-    result, wait_for_document = run_absent(client, FakeModule(params(state="absent")), {"Name": "example"})
-
-    assert result.values["changed"]
-    client.delete_document.assert_called_once_with(Name="example", aws_retry=True)
-    assert wait_for_document.call_args.args[2:] == ("deleted",)
-
-
 def test_absent_sends_force_when_requested():
     client = Mock()
     run_absent(client, FakeModule(params(state="absent", force=True, wait=False)), {"Name": "example"})
@@ -710,12 +701,14 @@ def test_absent_wait_failure_after_delete_reports_changed():
     client = Mock()
     with (
         patch.object(plugin, "describe_ssm_document", return_value=described()),
-        patch.object(plugin, "custom_waiter"),
+        patch.object(plugin, "custom_waiter") as custom_waiter,
         patch.object(plugin, "run_waiter", side_effect=ModuleFail({})) as run_waiter,
         pytest.raises(ModuleFail),
     ):
         plugin.ensure_absent(client, FakeModule(params(state="absent")))
 
+    client.delete_document.assert_called_once_with(Name="example", aws_retry=True)
+    assert custom_waiter.call_args.args[2] == "document_deleted"
     assert run_waiter.call_args.kwargs["changed"] is True
 
 

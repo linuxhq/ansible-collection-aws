@@ -704,18 +704,6 @@ def test_explicit_empty_routes_and_tags(params, connection, purge, removes):
         assert client.delete_tags.call_args.kwargs["Tags"] == [{"Key": "OwnerTeam"}]
 
 
-@pytest.mark.parametrize(
-    "field,value", [("static_only", False), ("vpn_gateway_id", "vgw-other"), ("customer_gateway_id", "cgw-other")]
-)
-def test_immutable_changes_fail_before_mutation(params, connection, field, value):
-    params[field] = value
-    client = Mock()
-    with pytest.raises(ModuleFail, match=f"Cannot change {field}"):
-        plugin.ensure_present(client, FakeModule(params), connection)
-
-    assert client.mock_calls == []
-
-
 def test_creation_tags_atomically_and_adds_routes(params, connection):
     params.update(
         customer_gateway_id="cgw-123",
@@ -1072,17 +1060,33 @@ def test_deleting_connection_is_never_recreated(params, connection):
     client.create_vpn_connection.assert_not_called()
 
 
-def test_ambiguous_filters_selection_fails(params, connection):
-    params.update(name=None, filters={"customer-gateway-id": "cgw-123"})
-    other = dict(connection, VpnConnectionId="vpn-other")
+@pytest.mark.parametrize("case", ["filters", "two_active_names", "two_deleting_names"])
+def test_several_matching_connections_fail(params, connection, case):
+    # A deleting predecessor is preferred only over one active replacement, never over a second match.
+    connections = {
+        "filters": [connection, dict(connection, VpnConnectionId="vpn-other")],
+        "two_active_names": [
+            dict(connection, VpnConnectionId="vpn-old", State="deleting"),
+            connection,
+            dict(connection, VpnConnectionId="vpn-other"),
+        ],
+        "two_deleting_names": [
+            dict(connection, VpnConnectionId="vpn-old", State="deleting"),
+            dict(connection, VpnConnectionId="vpn-older", State="deleting"),
+        ],
+    }[case]
+    if case == "filters":
+        params.update(name=None, filters={"customer-gateway-id": "cgw-123"})
+
     client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [connection, other]}
+    client.describe_vpn_connections.return_value = {"VpnConnections": connections}
     with pytest.raises(ModuleFail, match="Multiple VPN connections"):
         plugin.find_connections(client, FakeModule(params))
 
-    client.describe_vpn_connections.assert_called_once_with(
-        Filters=[{"Name": "customer-gateway-id", "Values": ["cgw-123"]}], aws_retry=True
-    )
+    if case == "filters":
+        client.describe_vpn_connections.assert_called_once_with(
+            Filters=[{"Name": "customer-gateway-id", "Values": ["cgw-123"]}], aws_retry=True
+        )
 
 
 def test_name_lookup_prefers_a_replacement_over_its_deleting_predecessor(params, connection):
@@ -1090,15 +1094,6 @@ def test_name_lookup_prefers_a_replacement_over_its_deleting_predecessor(params,
     client = Mock()
     client.describe_vpn_connections.return_value = {"VpnConnections": [deleting, connection]}
     assert plugin.find_connections(client, FakeModule(params)) == [connection]
-
-
-def test_name_lookup_still_fails_on_two_active_matches(params, connection):
-    deleting = dict(connection, VpnConnectionId="vpn-old", State="deleting")
-    other = dict(connection, VpnConnectionId="vpn-other")
-    client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [deleting, connection, other]}
-    with pytest.raises(ModuleFail, match="Multiple VPN connections"):
-        plugin.find_connections(client, FakeModule(params))
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1129,15 +1124,6 @@ def test_absent_waits_for_every_deleting_name_match(params, connection, check_mo
             ("vpn-older", {"changed": False}),
         ]
         attachment_waiter.assert_called_once_with(module.client.return_value, module, "vpn-older", changed=False)
-
-
-def test_present_still_fails_on_several_deleting_name_matches(params, connection):
-    first = dict(connection, VpnConnectionId="vpn-old", State="deleting")
-    second = dict(connection, VpnConnectionId="vpn-older", State="deleting")
-    client = Mock()
-    client.describe_vpn_connections.return_value = {"VpnConnections": [first, second]}
-    with pytest.raises(ModuleFail, match="Multiple VPN connections"):
-        plugin.find_connections(client, FakeModule(params))
 
 
 @pytest.mark.parametrize("with_active", [True, False])
@@ -2981,11 +2967,14 @@ def test_creation_sends_a_private_ipv4_transport_attachment(params, transit_conn
 @pytest.mark.parametrize(
     "option, value",
     [
+        ("customer_gateway_id", "cgw-other"),
         ("enable_acceleration", True),
         ("outside_ip_address_type", "Ipv6"),
         ("outside_ip_address_type", "PrivateIpv4"),
+        ("static_only", False),
         ("transport_transit_gateway_attachment_id", "tgw-attach-123"),
         ("vpn_concentrator_id", "vcn-123"),
+        ("vpn_gateway_id", "vgw-other"),
     ],
 )
 def test_create_only_connection_options_fail_before_mutation(params, connection, check_mode, option, value):

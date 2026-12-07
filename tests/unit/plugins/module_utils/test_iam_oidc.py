@@ -40,35 +40,6 @@ def test_provider_includes_arn_without_response_metadata():
     client.get_open_id_connect_provider.assert_called_once_with(OpenIDConnectProviderArn="arn:provider", aws_retry=True)
 
 
-def test_provider_lookup_lists_providers_and_reads_the_exact_match():
-    client = Mock()
-    module = SimpleNamespace(params={})
-    provider = {
-        "OpenIDConnectProviderArn": "arn:aws:iam::1:oidc-provider/example.com/id",
-        "Url": "example.com/id",
-    }
-    providers = [
-        {"Arn": "arn:aws:iam::1:oidc-provider/other.example.com"},
-        {"Arn": "arn:aws:iam::1:oidc-provider/example.com/id"},
-    ]
-    with (
-        patch.object(iam_oidc, "query_list", return_value=providers) as query_list,
-        patch.object(iam_oidc, "get_provider_by_arn", return_value=provider) as get,
-        patch.object(iam_oidc, "require_client_methods"),
-    ):
-        result = get_provider_by_url(client, module, "HTTPS://example.com/id")
-
-    assert result == provider
-    get.assert_called_once_with(client, module, "arn:aws:iam::1:oidc-provider/example.com/id")
-    query_list.assert_called_once_with(
-        module,
-        client,
-        "list_open_id_connect_providers",
-        "OpenIDConnectProviderList",
-        "Unable to list AWS IAM OIDC providers",
-    )
-
-
 def provider_from_arn(client, module, arn):
     """Return a provider as IAM reports it: the URL is the ARN's resource part."""
     return {"OpenIDConnectProviderArn": arn, "Url": arn.partition(":oidc-provider/")[2]}
@@ -96,7 +67,7 @@ def test_provider_lookup_matches_only_the_exact_url(reverse, url, expected):
     client = Mock()
     module = SimpleNamespace(params={})
     with (
-        patch.object(iam_oidc, "query_list", return_value=providers),
+        patch.object(iam_oidc, "query_list", return_value=providers) as query_list,
         patch.object(iam_oidc, "get_provider_by_arn", side_effect=provider_from_arn) as get,
         patch.object(iam_oidc, "require_client_methods"),
     ):
@@ -104,6 +75,13 @@ def test_provider_lookup_matches_only_the_exact_url(reverse, url, expected):
 
     assert result["OpenIDConnectProviderArn"] == f"arn:aws:iam::1:oidc-provider/{expected}"
     get.assert_called_once_with(client, module, f"arn:aws:iam::1:oidc-provider/{expected}")
+    query_list.assert_called_once_with(
+        module,
+        client,
+        "list_open_id_connect_providers",
+        "OpenIDConnectProviderList",
+        "Unable to list AWS IAM OIDC providers",
+    )
 
 
 @pytest.mark.parametrize(

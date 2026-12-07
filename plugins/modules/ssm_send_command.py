@@ -609,9 +609,9 @@ def main():
     if wait:
         deadline = wait_deadline(module)
         invocations = []
+        msg = f"Unable to get AWS Systems Manager command {command_id}"
 
         while time.monotonic() < deadline:
-            msg = f"Unable to get AWS Systems Manager command {command_id}"
             commands = query_list(module, client, "list_commands", "Commands", msg, changed=True, CommandId=command_id)
             if not commands:
                 # Run Command may not expose a newly submitted command immediately.

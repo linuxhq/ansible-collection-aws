@@ -566,7 +566,7 @@ def ensure_present(client, module):
 
     tags_to_set, tag_keys_to_unset = ({}, [])
     if tags is not None:
-        current_tags = boto3_tag_list_to_ansible_dict((current or {}).get("Tags", []))
+        current_tags = boto3_tag_list_to_ansible_dict(current["Tags"] if current is not None else [])
         tags_to_set, tag_keys_to_unset = compare_aws_tags(current_tags, tags, purge_tags=purge_tags)
         # Live: Systems Manager rejects these keys, after any document update, promotion, or tag removal of the same
         # run. A create sends its tags in its only write.
@@ -745,10 +745,7 @@ def get_document(client, module, document_version=None, changed=False):
 
 
 def document_content(document):
-    content = document.get("Content")
-    if content is None:
-        return {}
-
+    content = document["Content"]
     return json.loads(content) if isinstance(content, str) else content
 
 

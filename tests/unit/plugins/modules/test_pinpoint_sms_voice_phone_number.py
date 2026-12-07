@@ -68,41 +68,6 @@ def test_documented_returns_cover_the_sdk_shape(shape_name):
     assert_documents_shape(documented_returns(plugin)["phone_number"]["contains"], "pinpoint-sms-voice-v2", shape_name)
 
 
-def test_lookup_checks_the_describe_parameters_it_sends():
-    client = model_mock_client("pinpoint-sms-voice-v2")
-    module = FakeModule(
-        phone_number_params(
-            deletion_protection_enabled=False,
-            number_capabilities=["MMS", "RCS", "SMS", "VOICE"],
-            wait_delay=5,
-            wait_timeout=300,
-        ),
-        check_mode=True,
-        client=client,
-    )
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "query_list", return_value=[]),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
-    assert require.call_args_list[0] == call(
-        module,
-        client,
-        "Pinpoint SMS Voice V2",
-        {
-            "describe_phone_numbers": (
-                "NextToken",
-                "PhoneNumberIds",
-                "Filters",
-                "Owner",
-            )
-        },
-    )
-
-
 def test_new_number_request_sends_deduplicated_capabilities():
     client = Mock()
     client.request_phone_number.return_value = existing_number(NumberCapabilities=["SMS", "VOICE"], Status="PENDING")
@@ -1217,30 +1182,29 @@ def test_number_without_the_requested_name_is_not_adopted():
     assert raised.value.values["phone_number"]["tags"] == {"Name": "missing"}
 
 
-def test_ambiguous_name_match_fails_before_mutation():
+@pytest.mark.parametrize("state", ["present", "absent"])
+def test_ambiguous_name_match_fails_before_mutation(state):
     client = Mock()
-    module = FakeModule(phone_number_params(tags={"Name": "sms", "Env": "new"}))
+    module = FakeModule(phone_number_params(state=state, tags={"Name": "sms", "Env": "new"}))
+    numbers = [
+        existing_number(PhoneNumberArn="arn:phone-2", PhoneNumberId="phone-2"),
+        existing_number(PhoneNumberArn="arn:phone-1"),
+    ]
     with (
-        patch.object(
-            plugin,
-            "query_list",
-            return_value=[
-                existing_number(PhoneNumberArn="arn:phone-2", PhoneNumberId="phone-2"),
-                existing_number(PhoneNumberArn="arn:phone-1"),
-            ],
-        ),
-        patch.object(plugin, "phone_number_tags", return_value={"Name": "sms"}),
+        patch.object(plugin, "query_list", return_value=numbers),
+        named(),
         pytest.raises(ModuleFail) as raised,
     ):
-        run_ensure_present(client, module)
+        if state == "present":
+            run_ensure_present(client, module)
+        else:
+            plugin.ensure_absent(client, module)
 
     assert raised.value.values["msg"] == (
         "Multiple Pinpoint SMS Voice V2 phone numbers matched name sms: phone-1, phone-2"
     )
     assert not raised.value.values.get("changed")
-    client.request_phone_number.assert_not_called()
-    client.tag_resource.assert_not_called()
-    client.untag_resource.assert_not_called()
+    assert client.mock_calls == []
 
 
 @pytest.mark.parametrize("status", ["ASSOCIATING", "DISASSOCIATING", "PENDING"])
@@ -2004,26 +1968,6 @@ def test_absent_without_a_number_named_name_changes_nothing(check_mode):
     assert client.mock_calls == []
 
 
-def test_absent_fails_when_several_numbers_have_the_name_tag():
-    client = Mock()
-    module = FakeModule(phone_number_params(state="absent"))
-    numbers = [
-        existing_number(PhoneNumberArn="arn:phone-2", PhoneNumberId="phone-2"),
-        existing_number(PhoneNumberArn="arn:phone-1"),
-    ]
-    with (
-        patch.object(plugin, "query_list", return_value=numbers),
-        named(),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    assert (
-        raised.value.values["msg"] == "Multiple Pinpoint SMS Voice V2 phone numbers matched name sms: phone-1, phone-2"
-    )
-    assert client.mock_calls == []
-
-
 def test_absent_by_name_skips_released_numbers_and_numbers_released_before_their_tags_are_listed():
     client = Mock()
 
@@ -2078,21 +2022,24 @@ def test_absent_with_phone_number_id_does_not_look_up_the_name():
 
 
 @pytest.mark.parametrize(
-    ("phone_number_id", "describe_parameters"),
+    ("state", "phone_number_id", "describe_parameters"),
     [
-        (None, ("NextToken", "PhoneNumberIds", "Owner")),
-        ("phone-1", ("NextToken", "PhoneNumberIds")),
+        ("present", None, ("NextToken", "PhoneNumberIds", "Filters", "Owner")),
+        ("present", "phone-1", ("NextToken", "PhoneNumberIds")),
+        ("absent", None, ("NextToken", "PhoneNumberIds", "Owner")),
+        ("absent", "phone-1", ("NextToken", "PhoneNumberIds")),
     ],
 )
-def test_absent_checks_the_describe_parameters_of_its_lookup(phone_number_id, describe_parameters):
+def test_lookup_checks_the_describe_parameters_it_sends(state, phone_number_id, describe_parameters):
     client = Mock()
     module = FakeModule(
-        phone_number_params(phone_number_id=phone_number_id, state="absent", wait_delay=5, wait_timeout=300),
+        phone_number_params(phone_number_id=phone_number_id, state=state, wait_delay=5, wait_timeout=300),
         client=client,
     )
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
+        patch.object(plugin, "ensure_present") as ensure_present,
         patch.object(plugin, "ensure_absent") as ensure_absent,
     ):
         plugin.main()
@@ -2100,7 +2047,8 @@ def test_absent_checks_the_describe_parameters_of_its_lookup(phone_number_id, de
     require.assert_called_once_with(
         module, client, "Pinpoint SMS Voice V2", {"describe_phone_numbers": describe_parameters}
     )
-    ensure_absent.assert_called_once_with(client, module)
+    ensure = ensure_present if state == "present" else ensure_absent
+    assert ensure.call_args.args[:2] == (client, module)
 
 
 def main_module(client, check_mode, **overrides):

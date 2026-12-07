@@ -100,17 +100,6 @@ def test_shared_group_ids_are_described_by_id_one_at_a_time():
     assert require_client_methods.call_args.args[3] == {"describe_placement_groups": ("Filters", "GroupIds")}
 
 
-def test_shared_group_ids_keep_the_group_name_filter():
-    client = Mock()
-    client.describe_placement_groups.return_value = {"PlacementGroups": []}
-    result, _require, _query = run(
-        FakeModule(params(group_ids=["pg-shared"], group_names=["other"]), client=client), []
-    )
-
-    assert result.values["placement_groups"] == []
-    assert client.describe_placement_groups.call_args.kwargs["Filters"] == [{"Name": "group-name", "Values": ["other"]}]
-
-
 def test_shared_group_describe_failure_names_the_group():
     client = Mock()
     client.describe_placement_groups.side_effect = sdk_error("UnauthorizedOperation", "DescribePlacementGroups")
@@ -174,4 +163,5 @@ def test_shared_group_id_is_described_with_each_group_name_batch_until_found():
     assert [group["group_id"] for group in result.values["placement_groups"]] == ["pg-shared"]
     calls = [call.kwargs for call in client.describe_placement_groups.call_args_list]
     assert [call["GroupIds"] for call in calls] == [["pg-shared"], ["pg-shared"]]
+    assert [call["Filters"][0]["Name"] for call in calls] == ["group-name", "group-name"]
     assert [len(call["Filters"][0]["Values"]) for call in calls] == [200, 1]

@@ -68,14 +68,13 @@ def test_mixed_explicit_and_automatic_addresses_match_without_replacement(
     wait.assert_not_called()
 
 
-@pytest.mark.parametrize("endpoint_type", ["DUALSTACK", "IPV4", "IPV6"])
-def test_explicit_address_pair_uses_real_argument_validation(endpoint_type):
+def test_explicit_address_pair_uses_real_argument_validation():
     client = Mock()
     client.create_resolver_endpoint.return_value = {"ResolverEndpoint": {"Id": "rslvr-endpt-1"}}
     arguments = {
         "name": "example",
         "direction": "INBOUND",
-        "resolver_endpoint_type": endpoint_type,
+        "resolver_endpoint_type": "DUALSTACK",
         "security_group_ids": ["sg-example"],
         "wait": False,
         "ip_addresses": [
@@ -94,22 +93,15 @@ def test_explicit_address_pair_uses_real_argument_validation(endpoint_type):
         patch.object(plugin, "AnsibleAWSModule", side_effect=initialize),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=None),
-        pytest.raises(ModuleExit if endpoint_type == "DUALSTACK" else ModuleFail) as raised,
+        pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
-    if endpoint_type == "DUALSTACK":
-        assert raised.value.values["changed"]
-        assert client.create_resolver_endpoint.call_args.kwargs["IpAddresses"] == [
-            {"SubnetId": entry["subnet_id"], "Ip": entry["ip"], "Ipv6": entry["ipv6"]}
-            for entry in arguments["ip_addresses"]
-        ]
-    else:
-        refused_field = "ipv6" if endpoint_type == "IPV4" else "ip"
-        assert raised.value.values["msg"] == (
-            f"ip_addresses[].{refused_field} cannot be used with resolver_endpoint_type {endpoint_type}"
-        )
-        client.create_resolver_endpoint.assert_not_called()
+    assert raised.value.values["changed"]
+    assert client.create_resolver_endpoint.call_args.kwargs["IpAddresses"] == [
+        {"SubnetId": entry["subnet_id"], "Ip": entry["ip"], "Ipv6": entry["ipv6"]}
+        for entry in arguments["ip_addresses"]
+    ]
 
 
 def test_enum_choices_match_the_sdk_model():
@@ -415,7 +407,9 @@ def test_blank_subnet_ids_are_rejected_before_any_aws_call(check_mode, blank):
     "endpoint_type,entry,field",
     [
         ("IPV4", {"ip": None, "ipv6": "2001:db8::11", "subnet_id": "subnet-1"}, "ipv6"),
+        ("IPV4", {"ip": "192.0.2.11", "ipv6": "2001:db8::11", "subnet_id": "subnet-1"}, "ipv6"),
         ("IPV6", {"ip": "192.0.2.11", "ipv6": None, "subnet_id": "subnet-1"}, "ip"),
+        ("IPV6", {"ip": "192.0.2.11", "ipv6": "2001:db8::11", "subnet_id": "subnet-1"}, "ip"),
     ],
 )
 def test_address_family_mismatch_with_requested_type_is_rejected_before_any_aws_call(
@@ -594,33 +588,6 @@ def test_omitted_protocols_and_type_leave_an_existing_endpoint_unchanged():
     client.update_resolver_endpoint.assert_not_called()
 
 
-def test_check_mode_predicts_aws_defaults_for_a_new_endpoint():
-    module = FakeModule(
-        {
-            "direction": "OUTBOUND",
-            "ip_addresses": [{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}],
-            "name": "main",
-            "protocols": None,
-            "purge_tags": True,
-            "resolver_endpoint_type": None,
-            "security_group_ids": ["sg-1"],
-            "tags": None,
-            "wait": False,
-            "wait_timeout": 300,
-        },
-        check_mode=True,
-    )
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=None),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(model_mock_client("route53resolver"), module)
-
-    endpoint = raised.value.values["resolver_endpoint"]
-    assert endpoint["protocols"] == ["Do53"]
-    assert endpoint["resolver_endpoint_type"] == "IPV4"
-
-
 def test_auto_assigned_ip_addresses_are_idempotent():
     client = Mock()
     module = FakeModule(
@@ -771,7 +738,7 @@ def test_create_retries_reuse_the_creator_request_id():
 
 def test_ip_reconciliation_adds_and_removes_only_differences():
     client = ip_change_client()
-    module = Mock(params={"wait": False})
+    module = FakeModule({"wait": False})
     endpoint = {
         "Id": "rslvr-1",
         "IpAddresses": [{"IpId": "rni-old", "SubnetId": "subnet-old"}],
@@ -817,66 +784,12 @@ def test_ip_replacements_stay_within_provider_count_bounds():
         with (patch.object(plugin, "wait_for_resolver_endpoint_status"),):
             plugin.reconcile_resolver_endpoint_ip_addresses(
                 client,
-                Mock(params={"wait": False}),
+                FakeModule({"wait": False}),
                 {"Id": "rslvr-1", "IpAddresses": current},
                 desired,
             )
 
         assert client.method_calls[0][0].startswith(first_operation)
-
-
-def test_no_wait_change_waits_for_operational_endpoint_and_rechecks():
-    client = Mock()
-    module = FakeModule(
-        {
-            "direction": "OUTBOUND",
-            "ip_addresses": [
-                {"subnet_id": "subnet-1"},
-                {"subnet_id": "subnet-2"},
-            ],
-            "name": "main",
-            "protocols": ["Do53"],
-            "purge_tags": True,
-            "resolver_endpoint_type": "IPV4",
-            "security_group_ids": ["sg-1"],
-            "tags": None,
-            "wait": False,
-            "wait_timeout": 300,
-        }
-    )
-    transitioning = {
-        "Direction": "INBOUND",
-        "Id": "rslvr-1",
-        "IpAddresses": [
-            {"SubnetId": "subnet-1"},
-            {"SubnetId": "subnet-2"},
-        ],
-        "Protocols": ["Do53"],
-        "ResolverEndpointType": "IPV4",
-        "SecurityGroupIds": ["sg-1"],
-        "Status": "UPDATING",
-    }
-    active = dict(transitioning, Direction="OUTBOUND", Status="OPERATIONAL")
-    with (
-        patch.object(
-            plugin,
-            "get_resolver_endpoint_by_name",
-            side_effect=[transitioning, active],
-        ),
-        patch.object(
-            plugin,
-            "resolver_endpoint_with_ip_addresses",
-            side_effect=lambda *args, **kwargs: args[2],
-        ),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status") as wait_for_status,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    wait_for_status.assert_called_once_with(client, module, "rslvr-1", "settled", deadline=ANY)
-    client.update_resolver_endpoint.assert_not_called()
-    assert not raised.value.values["changed"]
 
 
 def test_waited_endpoint_is_enriched_before_ip_reconciliation():
@@ -2334,7 +2247,12 @@ def test_check_mode_create_predicts_the_status_and_address_count_a_real_run_retu
         assert wait_for_status.call_count == (1 if wait and not check_mode else 0)
         results[check_mode] = raised.value.values["resolver_endpoint"]
 
-    for field, expected in (("ip_address_count", 3), ("status", "OPERATIONAL" if wait else "CREATING")):
+    for field, expected in (
+        ("ip_address_count", 3),
+        ("protocols", ["Do53"]),
+        ("resolver_endpoint_type", "IPV4"),
+        ("status", "OPERATIONAL" if wait else "CREATING"),
+    ):
         assert results[True][field] == results[False][field] == expected
 
 

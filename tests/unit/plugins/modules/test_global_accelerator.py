@@ -2709,23 +2709,6 @@ def test_listener_deletion_waits_for_endpoint_group_deletion():
     )
 
 
-def test_listener_deletion_reuses_listed_endpoint_groups():
-    client = Mock()
-    module = FakeModule({})
-    endpoint_groups = {"arn:listener": [{"endpoint_group_arn": "arn:group"}]}
-    with (
-        patch.object(plugin, "get_endpoint_groups") as get_endpoint_groups,
-        patch.object(plugin, "delete_endpoint_group") as delete_endpoint_group,
-        patch.object(plugin, "wait_for_accelerator"),
-        patch.object(plugin, "require_client_methods"),
-    ):
-        plugin.delete_listener(client, module, "arn:accelerator", "arn:listener", endpoint_groups=endpoint_groups)
-
-    get_endpoint_groups.assert_not_called()
-    delete_endpoint_group.assert_called_once_with(client, module, "arn:group", changed=False)
-    client.delete_listener.assert_called_once_with(ListenerArn="arn:listener", aws_retry=True)
-
-
 def test_listener_replacement_lists_the_deleted_listener_endpoint_groups_once():
     client = Mock()
     client.create_listener.side_effect = [
@@ -2766,9 +2749,6 @@ def test_listener_replacement_lists_the_deleted_listener_endpoint_groups_once():
 
     assert changed
     assert listeners[0]["listener_arn"] == "arn:new"
-    # The create retried after freeing quota reuses its idempotency token.
-    first, second = client.create_listener.call_args_list
-    assert first.kwargs["IdempotencyToken"] == second.kwargs["IdempotencyToken"]
     # The conflict check lists the obsolete listener's endpoint groups; its deletion reuses them.
     get_endpoint_groups.assert_called_once_with(client, module, "arn:old", changed=False)
     client.delete_listener.assert_called_once_with(ListenerArn="arn:old", aws_retry=True)

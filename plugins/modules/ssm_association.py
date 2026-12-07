@@ -526,7 +526,16 @@ def wait_for_association_version(client, module, association_id, association_ver
     deadline = time.monotonic() + ASSOCIATION_VERSION_TIMEOUT
     while True:
         association = describe_association(client, module, association_id, changed=True)
-        if (association or {}).get("AssociationVersion") == association_version:
+        if association is None:
+            module.fail_json(
+                changed=True,
+                msg=(
+                    f"AWS Systems Manager association {association_id} was deleted before it reported version "
+                    f"{association_version}"
+                ),
+            )
+
+        if association["AssociationVersion"] == association_version:
             return association
 
         if time.monotonic() >= deadline:
@@ -612,7 +621,7 @@ def ensure_present(client, module, current):
     # Tag deltas are computed before any write, so an over-limit result fails without modifying AWS.
     tags_to_set, tag_keys_to_unset = ({}, [])
     if tags is not None:
-        current_tags = boto3_tag_list_to_ansible_dict((current or {}).get("Tags", []))
+        current_tags = boto3_tag_list_to_ansible_dict(current["Tags"] if current is not None else [])
         tags_to_set, tag_keys_to_unset = compare_aws_tags(current_tags, tags, purge_tags=purge_tags)
         # Live: Systems Manager rejects these keys, after any association update or tag removal of the same run. A
         # create sends its tags in its only write.
