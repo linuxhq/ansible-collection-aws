@@ -89,16 +89,27 @@ def test_absent_with_a_long_name_converges():
     client.delete_reusable_delegation_set.assert_not_called()
 
 
-def test_check_mode_predicts_delegation_set():
-    module = FakeModule({"name": "example"}, check_mode=True)
+@pytest.mark.parametrize("check_mode", [False, True])
+def test_create_returns_the_created_set_and_check_mode_predicts_it(check_mode):
+    client = Mock()
+    client.create_reusable_delegation_set.return_value = {
+        "DelegationSet": {"CallerReference": "example", "Id": "delegation-1", "NameServers": ["ns-1.example"]},
+        "Location": "https://route53.amazonaws.com/2013-04-01/delegationset/delegation-1",
+    }
+    module = FakeModule({"name": "example"}, check_mode=check_mode)
     with (
-        patch.object(plugin, "get_reusable_delegation_set", return_value=None),
+        patch.object(plugin, "get_reusable_delegation_set", return_value=None) as get,
         pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_present(Mock(), module)
+        plugin.ensure_present(client, module)
 
+    get.assert_called_once()
     assert raised.value.values["changed"]
-    assert raised.value.values["delegation_set"] == {"caller_reference": "example"}
+    if check_mode:
+        assert raised.value.values["delegation_set"] == {"caller_reference": "example"}
+        client.create_reusable_delegation_set.assert_not_called()
+    else:
+        assert raised.value.values["delegation_set_id"] == "delegation-1"
 
 
 def test_lookup_uses_all_paginated_delegation_sets():
@@ -116,24 +127,6 @@ def test_lookup_uses_all_paginated_delegation_sets():
 
     assert result["Id"] == "delegation-1"
     query.assert_called_once()
-
-
-def test_create_returns_the_created_set():
-    client = Mock()
-    client.create_reusable_delegation_set.return_value = {
-        "DelegationSet": {"CallerReference": "example", "Id": "delegation-1", "NameServers": ["ns-1.example"]},
-        "Location": "https://route53.amazonaws.com/2013-04-01/delegationset/delegation-1",
-    }
-    module = FakeModule({"name": "example"})
-    with (
-        patch.object(plugin, "get_reusable_delegation_set", return_value=None) as get,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    get.assert_called_once()
-    assert raised.value.values["changed"]
-    assert raised.value.values["delegation_set_id"] == "delegation-1"
 
 
 def test_listing_requires_pagination_parameters():

@@ -745,8 +745,9 @@ def test_creation_tags_atomically_and_adds_routes(params, connection):
         {"vpn_gateway_id": "vgw-123"},
         {},
         {"tunnel_inside_ip_version": "ipv6"},
+        {"tunnel_inside_ip_version": "ipv6", "vpn_concentrator_id": "vcn-123"},
     ],
-    ids=["vpn-gateway", "no-gateway", "ipv6-no-gateway"],
+    ids=["vpn-gateway", "no-gateway", "ipv6-no-gateway", "ipv6-vpn-concentrator"],
 )
 def test_create_check_mode_validates_and_does_not_invent_an_id(params, options):
     params.update(customer_gateway_id="cgw-123", **options)
@@ -779,32 +780,17 @@ def test_create_requires_a_customer_gateway_before_any_aws_call(params, check_mo
     ],
     ids=["vpn_gateway_id", "transit_gateway_id"],
 )
-def test_create_rejects_blank_gateway_ids_before_any_aws_call(params, check_mode, blank, gateways):
-    # No gateway has a blank ID, so EC2 can never create the connection that check mode would predict.
+@pytest.mark.parametrize("vpn_concentrator_id", [None, "vcn-123"])
+def test_create_rejects_blank_gateway_ids_before_any_aws_call(params, check_mode, blank, gateways, vpn_concentrator_id):
+    # No gateway has a blank ID, so EC2 can never create the connection that check mode would predict. Live: EC2
+    # rejects an empty ID, but ignores a whitespace-only one and creates a connection that no later run can match.
     params.update({name: blank if value is None else value for name, value in gateways.items()})
+    params["vpn_concentrator_id"] = vpn_concentrator_id
     client = Mock()
     with pytest.raises(ModuleFail) as raised:
         plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), None)
 
     option = next(name for name, value in gateways.items() if value is None)
-    assert raised.value.values == {"msg": f"{option} must not be empty"}
-    assert client.mock_calls == []
-
-
-@pytest.mark.parametrize("check_mode", [True, False])
-@pytest.mark.parametrize("blank", ["", " "])
-@pytest.mark.parametrize("option", ["vpn_gateway_id", "transit_gateway_id"])
-def test_create_rejects_a_blank_gateway_id_next_to_a_concentrator(params, check_mode, blank, option):
-    # Live: EC2 rejects an empty ID, but ignores a whitespace-only one and creates a concentrator connection that no
-    # later run can match.
-    params.update({"customer_gateway_id": "cgw-123", "vpn_concentrator_id": "vcn-123", option: blank})
-    module = FakeModule(params, check_mode=check_mode)
-    module.require_botocore_at_least = Mock()
-    plugin.validate_inputs(module)
-    client = Mock()
-    with pytest.raises(ModuleFail) as raised:
-        plugin.ensure_present(client, module, None)
-
     assert raised.value.values == {"msg": f"{option} must not be empty"}
     assert client.mock_calls == []
 
@@ -1197,12 +1183,6 @@ def test_route_removal_waits_before_returning_final_state(params, connection, ti
     assert [call[0] for call in client.mock_calls] == ["delete_vpn_connection_route", "wait_route"] + (
         [] if timeout else ["describe_vpn_connections"]
     )
-
-
-def test_ipv6_creation_accepts_a_vpn_concentrator(params):
-    params.update(vpn_concentrator_id="vcn-123", tunnel_inside_ip_version="ipv6")
-    assert params["transit_gateway_id"] is None
-    plugin.validate_configuration(FakeModule(params))
 
 
 @pytest.mark.parametrize("check_mode", [True, False])

@@ -1142,11 +1142,12 @@ def require_dual_stack_endpoints(module, ip_address_type):
                         )
                     )
 
-                endpoint_arn = parse_aws_arn(endpoint_id) or {}
+                endpoint_arn = parse_aws_arn(endpoint_id)
                 if (
                     configuration["client_ip_preservation_enabled"] is False
-                    and endpoint_arn.get("service") == "elasticloadbalancing"
-                    and (endpoint_arn.get("resource_id") or "").startswith("app/")
+                    and endpoint_arn
+                    and endpoint_arn["service"] == "elasticloadbalancing"
+                    and endpoint_arn["resource_id"].startswith("app/")
                 ):
                     module.fail_json(
                         msg=(

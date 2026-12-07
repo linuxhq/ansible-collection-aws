@@ -1872,10 +1872,10 @@ def test_replacement_keeps_the_tag_field_specifications_of_a_kept_log_format(che
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("specifications", [None, []])
+@pytest.mark.parametrize("specifications", [{}, {"TagFieldSpecifications": []}])
 def test_replacement_without_tag_field_specifications_sends_and_predicts_none(specifications, check_mode):
     client = Mock()
-    replaced = dict(OLD_FLOW_LOG, LogFormat="${version}", TagFieldSpecifications=specifications)
+    replaced = dict(OLD_FLOW_LOG, LogFormat="${version}", **specifications)
     client.create_flow_logs.return_value = {"FlowLogIds": ["fl-new"]}
     client.delete_flow_logs.return_value = {}
     with (

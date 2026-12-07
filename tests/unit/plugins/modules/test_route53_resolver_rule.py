@@ -677,28 +677,6 @@ def test_present_replaces_a_deleting_rule_without_listing_its_tags(check_mode):
         create.assert_called_once()
 
 
-def test_failed_rule_is_repaired_by_sending_the_desired_configuration():
-    client = Mock()
-    client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(Status="UPDATING")}
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(Status="FAILED")),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, FakeModule(rule_params()))
-
-    assert result.value.values["changed"] is True
-    client.update_resolver_rule.assert_called_once_with(
-        Config={
-            "Name": "main",
-            "ResolverEndpointId": "rslvr-out-1",
-            "TargetIps": [{"Ip": "192.0.2.1", "Port": 53, "Protocol": "Do53"}],
-        },
-        ResolverRuleId="rslvr-rr-1",
-        aws_retry=True,
-    )
-
-
 def test_check_mode_predicts_the_complete_rule_a_waited_repair_returns():
     failed = existing_rule(Status="FAILED", StatusMessage="Target 192.0.2.1 is unreachable")
     results = {}
@@ -717,6 +695,16 @@ def test_check_mode_predicts_the_complete_rule_a_waited_repair_returns():
         results[check_mode] = result.value.values
         if check_mode:
             assert client.mock_calls == []
+        else:
+            client.update_resolver_rule.assert_called_once_with(
+                Config={
+                    "Name": "main",
+                    "ResolverEndpointId": "rslvr-out-1",
+                    "TargetIps": [{"Ip": "192.0.2.1", "Port": 53, "Protocol": "Do53"}],
+                },
+                ResolverRuleId="rslvr-rr-1",
+                aws_retry=True,
+            )
 
     assert results[True] == results[False]
     assert results[True]["changed"] is True

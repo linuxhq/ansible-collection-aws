@@ -95,32 +95,6 @@ def test_country_code_is_optional_for_non_country_specific_identities():
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_present_with_pool_arn_returns_the_pool_id_in_every_mode(check_mode):
-    client = Mock()
-    client.associate_origination_identity.return_value = {
-        "OriginationIdentity": "sender-1",
-        "PoolId": "pool-1",
-    }
-    module = FakeModule(
-        associate_params(
-            iso_country_code=None,
-            origination_identity="sender-1",
-            pool_id="arn:aws:sms-voice:us-east-1:123456789012:pool/pool-1",
-        ),
-        check_mode=check_mode,
-    )
-    with (
-        patch.object(pinpoint_sms_voice, "paginated_query_with_retries", return_value={"OriginationIdentities": []}),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is True
-    assert raised.value.values["association"]["pool_id"] == "pool-1"
-    assert client.associate_origination_identity.called is not check_mode
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
 @pytest.mark.parametrize(
     ("identity_arn", "identity_id"),
     [

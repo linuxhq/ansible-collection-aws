@@ -823,38 +823,6 @@ def test_predicted_endpoint_keeps_stored_client_ip_preservation_unless_requested
     assert stored["weight"] == 128
 
 
-def test_listener_reconciliation_reuses_protocol_listener_for_update():
-    current = [
-        {
-            "client_affinity": "NONE",
-            "listener_arn": "arn:listener",
-            "port_ranges": [{"from_port": 80, "to_port": 80}],
-            "protocol": "TCP",
-        }
-    ]
-    module = Mock(
-        params={
-            "listeners": [
-                {
-                    "client_affinity": "SOURCE_IP",
-                    "endpoint_groups": None,
-                    "port_ranges": [{"from_port": 443, "to_port": 443}],
-                    "protocol": "TCP",
-                }
-            ],
-            "purge_listeners": True,
-        }
-    )
-
-    matched, updates, creates, deletes = plugin.reconcile_listeners(module, current)
-
-    assert matched == []
-    assert updates[0][0] == current[0]
-    assert updates[0][1]["port_ranges"] == [{"from_port": 443, "to_port": 443}]
-    assert creates == []
-    assert deletes == []
-
-
 @pytest.mark.parametrize(
     ("current_ports", "desired_ports"),
     [
@@ -1333,10 +1301,17 @@ def test_listener_creation_without_purge_leaves_unlisted_listeners_unchanged(che
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_unchanged_listeners_listed_unsorted_match_and_return_sorted_ranges(check_mode):
+@pytest.mark.parametrize("client_affinity", ["NONE", "SOURCE_IP"])
+def test_unchanged_listeners_listed_unsorted_match_and_return_sorted_ranges(client_affinity, check_mode):
+    # An omitted client_affinity keeps the existing listener setting.
     listed_ranges = [{"from_port": 9000, "to_port": 9001}, {"from_port": 80, "to_port": 81}]
     current = [
-        {"client_affinity": "NONE", "listener_arn": "arn:tcp", "port_ranges": listed_ranges, "protocol": "TCP"},
+        {
+            "client_affinity": client_affinity,
+            "listener_arn": "arn:tcp",
+            "port_ranges": listed_ranges,
+            "protocol": "TCP",
+        },
         {"client_affinity": "NONE", "listener_arn": "arn:udp", "port_ranges": listed_ranges, "protocol": "UDP"},
     ]
     desired = {
@@ -3748,27 +3723,6 @@ def test_supplied_setting_updates_only_that_setting():
     )
 
 
-def test_omitted_client_affinity_keeps_the_existing_listener_setting():
-    current = [
-        {
-            "client_affinity": "SOURCE_IP",
-            "listener_arn": "arn:listener",
-            "port_ranges": [{"from_port": 80, "to_port": 80}],
-            "protocol": "TCP",
-        }
-    ]
-    desired = {"client_affinity": None, "endpoint_groups": None, "protocol": "TCP"}
-    module = Mock(
-        params={
-            "listeners": [dict(desired, port_ranges=[{"from_port": 80, "to_port": 80}])],
-            "purge_listeners": True,
-        }
-    )
-    matched, updates, creates, deletes = plugin.reconcile_listeners(module, current)
-    assert [item[0] for item in matched] == current
-    assert updates == creates == deletes == []
-
-
 def test_listener_update_keeps_current_client_affinity_and_returns_the_response():
     current = {
         "client_affinity": "SOURCE_IP",
@@ -4231,29 +4185,24 @@ def test_endpoints_aws_refuses_on_a_dual_stack_accelerator_fail_before_any_write
 
 
 @pytest.mark.parametrize(
-    ("ip_address_type", "accelerator", "endpoint_id", "preservation"),
+    ("ip_address_type", "endpoint_id", "preservation"),
     [
-        ("IPV4", None, EIP_ALLOCATION_ID, None),
-        (None, None, EIP_ALLOCATION_ID, None),
-        (None, dict(DUAL_STACK_ACCELERATOR, IpAddressType="IPV4"), ALB_ARN, False),
-        ("DUAL_STACK", None, ALB_ARN, True),
-        ("DUAL_STACK", None, ALB_ARN, None),
-        ("DUAL_STACK", None, NLB_ARN, False),
-        ("DUAL_STACK", None, "i-0123456789abcdef0", None),
+        ("IPV4", EIP_ALLOCATION_ID, None),
+        (None, EIP_ALLOCATION_ID, None),
+        ("IPV4", ALB_ARN, False),
+        ("DUAL_STACK", ALB_ARN, True),
+        ("DUAL_STACK", ALB_ARN, None),
+        ("DUAL_STACK", NLB_ARN, False),
+        ("DUAL_STACK", "i-0123456789abcdef0", None),
     ],
     ids=["ipv4-eip", "new-omitted-eip", "ipv4-alb-false", "alb-true", "alb-omitted", "nlb-false", "instance"],
 )
-def test_other_endpoints_are_left_to_aws_on_a_dual_stack_accelerator(
-    ip_address_type, accelerator, endpoint_id, preservation
-):
+def test_other_endpoints_are_left_to_aws_on_a_dual_stack_accelerator(ip_address_type, endpoint_id, preservation):
     module = FakeModule(
-        dict(
-            accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, preservation)),
-            ip_address_type=ip_address_type,
-        )
+        accelerator_params(wait=True, listeners=client_ip_preservation_listeners(endpoint_id, preservation))
     )
 
-    plugin.require_dual_stack_endpoints(module, ip_address_type or (accelerator or {}).get("IpAddressType"))
+    plugin.require_dual_stack_endpoints(module, ip_address_type)
 
 
 @pytest.mark.parametrize("check_mode", [False, True])

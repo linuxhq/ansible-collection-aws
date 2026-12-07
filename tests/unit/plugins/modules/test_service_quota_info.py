@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -27,6 +29,10 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["argument_spec"]["quota_code"]["required"] is True
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["quota"]["contains"], "service-quotas", "ServiceQuota")
 
 
 def test_missing_adjusted_and_default_quota_returns_empty():
