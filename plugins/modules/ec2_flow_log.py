@@ -624,7 +624,7 @@ def delete_flow_logs(client, module, flow_log_ids, changed=False):
                 changed=changed or bool(removed),
                 FlowLogIds=batch,
             )
-            remaining_ids = {flow_log.get("FlowLogId") for flow_log in remaining}
+            remaining_ids = {flow_log["FlowLogId"] for flow_log in remaining}
             batch = [flow_log_id for flow_log_id in batch if flow_log_id in remaining_ids]
             if not batch:
                 continue
@@ -654,7 +654,7 @@ def verified_replacement(module, flow_logs, current, superseded_flow_log_ids, ch
     changed reports whether resources were already modified, for failure results.
     """
     superseded_resource_ids = {
-        flow_log.get("ResourceId") for flow_log in flow_logs if flow_log.get("FlowLogId") in superseded_flow_log_ids
+        flow_log.get("ResourceId") for flow_log in flow_logs if flow_log["FlowLogId"] in superseded_flow_log_ids
     }
     replacements = [flow_log for flow_log in current if flow_log.get("ResourceId") in superseded_resource_ids]
     failed = sorted(
@@ -941,7 +941,7 @@ def ensure_present(client, module):
                     )
                 )
 
-            described_ids = {flow_log.get("FlowLogId") for flow_log in created_flow_logs}
+            described_ids = {flow_log["FlowLogId"] for flow_log in created_flow_logs}
             created_flow_logs.extend(
                 {"FlowLogId": flow_log_id} for flow_log_id in created_flow_log_ids if flow_log_id not in described_ids
             )

@@ -489,6 +489,7 @@ def oidc_provider(**overrides):
     provider = {
         "ClientIDList": ["keep"],
         "OpenIDConnectProviderArn": "arn:provider",
+        "Tags": [],
         "ThumbprintList": ["old-thumbprint"],
         "Url": "example.com/id",
     }
@@ -523,7 +524,7 @@ def test_unsupported_tagging_fails_before_changing_client_ids():
 
     module = FakeModule(oidc_params(client_id_list=["keep", "new"], tags={"Env": "test"}))
     with (
-        patch.object(plugin, "get_provider_by_url", return_value=oidc_provider(Tags=[])),
+        patch.object(plugin, "get_provider_by_url", return_value=oidc_provider()),
         patch.object(plugin, "require_client_methods", side_effect=require),
         pytest.raises(ModuleFail) as raised,
     ):

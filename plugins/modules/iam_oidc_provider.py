@@ -230,7 +230,7 @@ def ensure_absent(client, module):
     url = module.params["url"]
     current = get_provider_by_url(client, module, url)
     changed = current is not None
-    arn = (current or {}).get("OpenIDConnectProviderArn")
+    arn = current["OpenIDConnectProviderArn"] if current else None
 
     if changed and not module.check_mode:
         require_client_methods(
@@ -329,7 +329,7 @@ def ensure_present(client, module):
 
     tags_to_set, tag_keys_to_unset = ({}, [])
     if tags is not None:
-        current_tags = boto3_tag_list_to_ansible_dict((current or {}).get("Tags", []))
+        current_tags = boto3_tag_list_to_ansible_dict(current["Tags"] if current is not None else [])
         tags_to_set, tag_keys_to_unset = compare_aws_tags(
             current_tags,
             tags,

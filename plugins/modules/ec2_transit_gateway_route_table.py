@@ -396,8 +396,7 @@ def get_route_table_by_id(client, module, transit_gateway_route_table_id, change
             msg=f"Unable to describe EC2 transit gateway route table {transit_gateway_route_table_id}",
         )
 
-    route_tables = response.get("TransitGatewayRouteTables", [])
-    return route_tables[0] if route_tables else None
+    return response["TransitGatewayRouteTables"][0]
 
 
 def find_route_tables(client, module, include_deleting=False):
@@ -442,7 +441,7 @@ def find_route_tables(client, module, include_deleting=False):
     # The filter value is escaped; still keep only the exact name.
     route_tables = [route_table for route_table in route_tables if current_tags(route_table).get("Name") == name]
     # A replacement with the same name is the match, not a route table that is still deleting.
-    active = [route_table for route_table in route_tables if route_table.get("State") != "deleting"]
+    active = [route_table for route_table in route_tables if route_table["State"] != "deleting"]
     if active:
         route_tables = active
 
@@ -874,7 +873,7 @@ def ensure_present(client, module):
                 route_table = wait_for_route_table(
                     client, module, route_table_id(route_table), {"available"}, changed=True, deadline=deadline
                 )
-    elif route_table.get("State") == "pending" and (module.params["wait"] or manage_routes):
+    elif route_table["State"] == "pending" and (module.params["wait"] or manage_routes):
         if module.check_mode:
             # A real run waits for the pending table to become available.
             table_pending = True
@@ -1100,10 +1099,10 @@ def ensure_absent(client, module):
     route_tables = find_route_tables(client, module, include_deleting=module.params["wait"])
     route_table = route_tables[0] if route_tables else None
 
-    if route_table is None or route_table.get("State") in ROUTE_TABLE_TERMINAL_STATES:
+    if route_table is None or route_table["State"] in ROUTE_TABLE_TERMINAL_STATES:
         exit_module(module, False, route_table)
 
-    if route_table.get("State") == "deleting":
+    if route_table["State"] == "deleting":
         if wait:
             # Every match is deleting; wait for each by ID.
             for deleting in route_tables:
@@ -1132,7 +1131,7 @@ def ensure_absent(client, module):
         exit_module(module, changed, dict(route_table, State="deleting"))
 
     transit_gateway_route_table_id = route_table_id(route_table)
-    if route_table.get("State") == "pending":
+    if route_table["State"] == "pending":
         wait_for_route_table(client, module, transit_gateway_route_table_id, {"available"}, deadline=deadline)
 
     require_client_methods(

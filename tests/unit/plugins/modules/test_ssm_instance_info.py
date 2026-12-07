@@ -8,7 +8,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -34,6 +36,11 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["argument_spec"]["ping_status"]["choices"] == ["ConnectionLost", "Inactive", "Online"]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    # Each instance is returned from DescribeInstanceInformation with every member AWS sends.
+    assert_documents_shape(documented_returns(plugin)["instances"]["contains"], "ssm", "InstanceInformation")
 
 
 def test_instance_and_ping_filters_override_and_stringify_filters():
@@ -88,13 +95,6 @@ def test_no_matching_instances_returns_empty_lists():
     assert result.values["instance_ids"] == []
 
 
-def test_returns_ids_and_normalized_instances():
-    result, _require, _query = run(FakeModule(params(), client=Mock()), [{"InstanceId": "i-1", "PingStatus": "Online"}])
-
-    assert result.values["instance_ids"] == ["i-1"]
-    assert result.values["instances"] == [{"instance_id": "i-1", "ping_status": "Online"}]
-
-
 def test_association_status_names_are_preserved():
     overview = {"DetailedStatus": "Failed", "InstanceAssociationStatusAggregatedCount": {"Success": 2, "Failed": 1}}
     result, _require, _query = run(
@@ -109,11 +109,13 @@ def test_association_status_names_are_preserved():
 
 def test_connection_status_is_not_requested_by_default():
     client = Mock()
-    result, require_client_methods, _query = run(FakeModule(params(), client=client), [{"InstanceId": "i-1"}])
+    run_result = run(FakeModule(params(), client=client), [{"InstanceId": "i-1", "PingStatus": "Online"}])
+    result = run_result[0]
 
-    assert require_client_methods.call_args.args[3] == {"describe_instance_information": ()}
+    assert run_result[1].call_args.args[3] == {"describe_instance_information": ()}
     client.get_connection_status.assert_not_called()
-    assert result.values["instances"] == [{"instance_id": "i-1"}]
+    assert result.values["instance_ids"] == ["i-1"]
+    assert result.values["instances"] == [{"instance_id": "i-1", "ping_status": "Online"}]
 
 
 def test_connection_status_is_added_to_each_instance():

@@ -1188,7 +1188,7 @@ def describe_vpc_cidr_blocks(module, vpc_id):
     return [
         ipaddress.ip_network(association["CidrBlock"])
         for vpc in response["Vpcs"]
-        for association in vpc.get("CidrBlockAssociationSet", [])
+        for association in vpc["CidrBlockAssociationSet"]
         if association["CidrBlockState"]["State"] == "associated"
     ]
 
@@ -1533,7 +1533,7 @@ def desired_cluster(module, create=False):
     return desired
 
 
-def check_mode_cluster(module, current, changes=None):
+def check_mode_cluster(module, current, changes):
     """Predict the cluster; changes holds the settings the run sends to an existing cluster."""
     tags = module.params.get("tags")
     if current is None:
@@ -1542,7 +1542,7 @@ def check_mode_cluster(module, current, changes=None):
         desired.pop("bootstrapSelfManagedAddons", None)
     else:
         # Settings the run leaves unchanged keep the values EKS stores.
-        desired = changes or {}
+        desired = changes
 
     cluster = dict_merge(current or {}, desired)
     desired_logging = (desired.get("logging") or {}).get("clusterLogging")
@@ -1697,7 +1697,7 @@ def ensure_present(client, module, deadline=None):
         require_nested_request_parameters(module, client, "CreateCluster", create_request)
 
         if module.check_mode:
-            cluster = check_mode_cluster(module, None)
+            cluster = check_mode_cluster(module, None, {})
             # CreateCluster returns a CREATING cluster, and a waited create describes it once ACTIVE;
             # both include empty tags for an untagged cluster.
             cluster["status"] = "ACTIVE" if wait else "CREATING"

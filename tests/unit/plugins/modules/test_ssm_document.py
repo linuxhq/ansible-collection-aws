@@ -39,13 +39,19 @@ def params(**overrides):
 
 
 def document(content, **overrides):
-    values = {"Content": json.dumps(content), "DocumentType": "Command", "DocumentVersion": "1", "Name": "example"}
+    values = {
+        "Content": json.dumps(content),
+        "DocumentType": "Command",
+        "DocumentVersion": "1",
+        "Name": "example",
+        "Status": "Active",
+    }
     values.update(overrides)
     return values
 
 
 def described(document_format="JSON", **overrides):
-    values = {"DocumentFormat": document_format, "Name": "example", "Status": "Active"}
+    values = {"DocumentFormat": document_format, "DocumentVersion": "1", "Name": "example", "Status": "Active"}
     values.update(overrides)
     return values
 
@@ -555,23 +561,21 @@ def test_absent_tolerates_document_disappearing_during_delete():
     client.delete_document.side_effect = ClientError(
         {"Error": {"Code": "InvalidDocument", "Message": "gone"}}, "DeleteDocument"
     )
-    result, _wait = run_absent(client, FakeModule(params(state="absent")), {"Name": "example"})
+    result, _wait = run_absent(client, FakeModule(params(state="absent")), described())
 
     assert result.values["changed"]
 
 
 def test_absent_sends_force_when_requested():
     client = Mock()
-    run_absent(client, FakeModule(params(state="absent", force=True, wait=False)), {"Name": "example"})
+    run_absent(client, FakeModule(params(state="absent", force=True, wait=False)), described())
 
     client.delete_document.assert_called_once_with(Name="example", Force=True, aws_retry=True)
 
 
 def test_absent_waits_on_a_document_already_deleting_without_deleting_again():
     client = Mock()
-    result, wait_for_document = run_absent(
-        client, FakeModule(params(state="absent")), {"Name": "example", "Status": "Deleting"}
-    )
+    result, wait_for_document = run_absent(client, FakeModule(params(state="absent")), described(Status="Deleting"))
 
     assert not result.values["changed"]
     client.delete_document.assert_not_called()

@@ -68,8 +68,8 @@ def test_rejects_non_finite_quota_value(value):
     assert raised.value.values["msg"] == "value must be a finite number"
 
 
-def test_value_above_the_api_maximum_reaches_aws():
-    # Service Quotas, not the module, rejects a value outside its accepted range.
+def test_value_above_the_api_maximum_is_sent_to_the_sdk():
+    # Service Quotas, not the module, enforces the QuotaValue maximum; botocore validates only numeric minimums.
     client = Mock()
     client.get_service_quota.return_value = {"Quota": {"Value": 5.0}}
     client.request_service_quota_increase.return_value = {"RequestedQuota": {"DesiredValue": 2e10}}

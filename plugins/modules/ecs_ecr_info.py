@@ -151,7 +151,7 @@ def describe_repositories(client, module, request, description):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to describe AWS ECR {description}")
 
-    return response.get("repositories", [])
+    return response["repositories"]
 
 
 def main():

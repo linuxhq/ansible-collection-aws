@@ -1,0 +1,12 @@
+---
+trivial:
+  - ec2_flow_log - index ``FlowLogId`` in described flow logs, which EC2 always returns.
+  - ec2_transit_gateway_route_table - index ``State`` in described route tables and the route table described by ID,
+    which EC2 always returns or rejects as not found.
+  - ecs_ecr_info - index ``repositories``, which DescribeRepositories always returns.
+  - eks_cluster - index ``CidrBlockAssociationSet`` in the described VPC and require the changes passed to the
+    check-mode cluster prediction.
+  - iam_oidc_provider - index the provider ARN and ``Tags``, which IAM always returns.
+  - rds_subnet_group_info - index ``DBSubnetGroupArn`` and ``TagList``, which RDS always returns.
+  - ssm_document - index ``Status`` and ``DocumentVersion``, which DescribeDocument and GetDocument always return.
+  - Merge overlapping unit tests, share duplicated test helpers, and check documented returns against more SDK shapes.

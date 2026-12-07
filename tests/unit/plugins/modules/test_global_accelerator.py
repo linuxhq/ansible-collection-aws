@@ -1408,9 +1408,10 @@ def test_override_endpoint_port_outside_retained_listeners_is_accepted():
     get_listeners.assert_called_once()
 
 
-def run_retained_port_override_case(module, client):
-    """Run ensure_present on a deployed accelerator whose retained listener arn:a (TCP 80) stores override 80->8080 in
-    us-east-1."""
+def test_override_endpoint_port_of_a_retained_port_override_in_another_region_is_accepted():
+    listeners = [override_listener("TCP", [(443, 443)], {"us-west-2": [(443, 8080)]})]
+    module = FakeModule(accelerator_params(listeners=listeners, purge_listeners=False), check_mode=True)
+    # The retained listener arn:a (TCP 80) stores override 80->8080 in us-east-1.
     endpoint_groups = port_override_listener_groups({"arn:a": (80, [8080])})
     with (
         patch.object(plugin, "get_accelerator", return_value=deployed_accelerator()),
@@ -1422,63 +1423,9 @@ def run_retained_port_override_case(module, client):
             side_effect=lambda client, module, listener_arn, changed=False: endpoint_groups.get(listener_arn, []),
         ),
         patch.object(plugin, "wait_for_accelerator"),
+        pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_present(client, module)
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_listener_ports_including_a_retained_port_override_endpoint_port_fail_before_any_write(check_mode):
-    # Live: CreateListener rejects port ranges that include the endpoint port of a stored port override
-    # (InvalidPortRangeException "already in port overrides"), which a real run reaches only after updating the
-    # accelerator and creating the listener for port 443.
-    listeners = [override_listener("TCP", [(443, 443)]), override_listener("TCP", [(8080, 8080)])]
-    module = FakeModule(
-        accelerator_params(enabled=False, listeners=listeners, purge_listeners=False), check_mode=check_mode
-    )
-    client = Mock()
-    with pytest.raises(ModuleFail) as raised:
-        run_retained_port_override_case(module, client)
-
-    assert raised.value.values == {
-        "changed": False,
-        "msg": (
-            "Unable to update AWS Global Accelerator listeners: desired ports include port override endpoint ports "
-            "8080 of retained listener arn:a"
-        ),
-    }
-    client.update_accelerator.assert_not_called()
-    client.create_listener.assert_not_called()
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_override_endpoint_port_of_a_retained_port_override_fails_before_any_write(check_mode):
-    # Live: Create/UpdateEndpointGroup reject an endpoint port another port override in the region uses, whichever
-    # listener it belongs to, which a real run reaches only after updating the accelerator and creating the listener.
-    listeners = [override_listener("TCP", [(443, 443)], {"us-east-1": [(443, 8080)]})]
-    module = FakeModule(
-        accelerator_params(enabled=False, listeners=listeners, purge_listeners=False), check_mode=check_mode
-    )
-    client = Mock()
-    with pytest.raises(ModuleFail) as raised:
-        run_retained_port_override_case(module, client)
-
-    assert raised.value.values == {
-        "changed": False,
-        "msg": (
-            "Unable to update AWS Global Accelerator endpoint groups: port override endpoint ports 8080 in us-east-1 "
-            "are used by port overrides of retained listener arn:a"
-        ),
-    }
-    client.update_accelerator.assert_not_called()
-    client.create_listener.assert_not_called()
-    client.create_endpoint_group.assert_not_called()
-
-
-def test_override_endpoint_port_of_a_retained_port_override_in_another_region_is_accepted():
-    listeners = [override_listener("TCP", [(443, 443)], {"us-west-2": [(443, 8080)]})]
-    module = FakeModule(accelerator_params(listeners=listeners, purge_listeners=False), check_mode=True)
-    with pytest.raises(ModuleExit) as raised:
-        run_retained_port_override_case(module, Mock())
+        plugin.ensure_present(Mock(), module)
 
     assert raised.value.values["changed"] is True
 
@@ -4747,28 +4694,38 @@ def run_kept_port_override_case(module, client, current_listeners, endpoint_grou
 
 
 def kept_listener_entries():
-    """Listener entries that keep TCP 80 and leave its stored port overrides unmanaged, by how they leave them."""
+    """Listener entries that keep TCP 80 and leave its stored port overrides unmanaged, by how they leave them.
+
+    A None entry leaves the listener out, and purge_listeners=False keeps it.
+    """
     omitted_overrides = override_listener("TCP", [(80, 80)], {"us-east-1": []})
     omitted_overrides["endpoint_groups"][0]["port_overrides"] = None
     other_region = override_listener("TCP", [(80, 80)], {"us-west-2": []})
     return [
-        pytest.param(override_listener("TCP", [(80, 80)]), True, id="endpoint-groups-omitted"),
-        pytest.param(omitted_overrides, True, id="port-overrides-omitted"),
-        pytest.param(other_region, False, id="group-kept-unlisted"),
+        pytest.param(override_listener("TCP", [(80, 80)]), True, True, id="endpoint-groups-omitted"),
+        pytest.param(omitted_overrides, True, True, id="port-overrides-omitted"),
+        pytest.param(other_region, False, True, id="group-kept-unlisted"),
+        pytest.param(None, True, False, id="listener-unlisted"),
     ]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize(("kept", "purge_endpoint_groups"), kept_listener_entries())
+@pytest.mark.parametrize(("kept", "purge_endpoint_groups", "purge_listeners"), kept_listener_entries())
 def test_new_listener_covering_a_kept_port_override_endpoint_port_fails_before_any_write(
-    check_mode, kept, purge_endpoint_groups
+    check_mode, kept, purge_endpoint_groups, purge_listeners
 ):
     # Live: CreateListener rejects port ranges that include the endpoint port of a stored port override
     # (InvalidPortRangeException "already in port overrides"), which a real run reached only after updating the
     # accelerator.
-    listeners = [kept, override_listener("TCP", [(8080, 8080)])]
+    # Without a kept entry, a valid new listener precedes the conflicting one, and neither is created.
+    listeners = [kept or override_listener("TCP", [(443, 443)]), override_listener("TCP", [(8080, 8080)])]
     module = FakeModule(
-        accelerator_params(enabled=False, listeners=listeners, purge_endpoint_groups=purge_endpoint_groups),
+        accelerator_params(
+            enabled=False,
+            listeners=listeners,
+            purge_endpoint_groups=purge_endpoint_groups,
+            purge_listeners=purge_listeners,
+        ),
         check_mode=check_mode,
     )
 
@@ -4801,13 +4758,22 @@ def test_listener_update_dropping_a_kept_port_override_listener_port_fails_befor
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize(("kept", "purge_endpoint_groups"), kept_listener_entries())
-def test_override_endpoint_port_of_a_kept_port_override_fails_before_any_write(check_mode, kept, purge_endpoint_groups):
-    # Live: Create/UpdateEndpointGroup reject an endpoint port another port override in the region uses, which a real
-    # run reached only after creating the listener for port 443.
-    listeners = [kept, override_listener("TCP", [(443, 443)], {"us-east-1": [(443, 8080)]})]
+@pytest.mark.parametrize(("kept", "purge_endpoint_groups", "purge_listeners"), kept_listener_entries())
+def test_override_endpoint_port_of_a_kept_port_override_fails_before_any_write(
+    check_mode, kept, purge_endpoint_groups, purge_listeners
+):
+    # Live: Create/UpdateEndpointGroup reject an endpoint port another port override in the region uses, whichever
+    # listener it belongs to, which a real run reached only after updating the accelerator and creating the listener
+    # for port 443.
+    listeners = ([kept] if kept else []) + [override_listener("TCP", [(443, 443)], {"us-east-1": [(443, 8080)]})]
     module = FakeModule(
-        accelerator_params(listeners=listeners, purge_endpoint_groups=purge_endpoint_groups), check_mode=check_mode
+        accelerator_params(
+            enabled=False,
+            listeners=listeners,
+            purge_endpoint_groups=purge_endpoint_groups,
+            purge_listeners=purge_listeners,
+        ),
+        check_mode=check_mode,
     )
 
     msg = run_kept_port_override_case(
