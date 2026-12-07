@@ -1833,8 +1833,8 @@ def ensure_present(client, module, deadline=None):
             current_log_types = enabled_log_types(current.get("logging"))
             if all(
                 (log_type in current_log_types) == entry["enabled"]
-                for entry in value.get("clusterLogging", [])
-                for log_type in entry.get("types", [])
+                for entry in value["clusterLogging"]
+                for log_type in entry["types"]
             ):
                 continue
 
@@ -2038,7 +2038,8 @@ def ensure_present(client, module, deadline=None):
     methods = {}
     if encryption_request is not None:
         methods["associate_encryption_config"] = tuple(encryption_request)
-        # EKS runs one update at a time, so the association is sent first and waited on like the other updates.
+        # EKS runs one update at a time, so the association is waited on like the other updates. It is sent before the
+        # other configuration updates, after an upgrade-policy change made without a version update.
         update_requests.insert(0, encryption_request)
 
     if version_changed:

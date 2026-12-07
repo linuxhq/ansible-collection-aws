@@ -250,7 +250,7 @@ def main():
     for prefix_list in prefix_lists:
         entry_request = {"PrefixListId": prefix_list["PrefixListId"]}
         # EC2 rejects TargetVersion for AWS-managed prefix lists, which are not versioned.
-        if target_version is not None and prefix_list.get("OwnerId") != "AWS":
+        if target_version is not None and prefix_list["OwnerId"] != "AWS":
             entry_request["TargetVersion"] = target_version
 
         try:

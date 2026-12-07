@@ -150,7 +150,7 @@ phone_numbers:
       type: str
     phone_number_arn:
       description: The phone number ARN.
-      returned: when returned by AWS
+      returned: always
       type: str
     phone_number_id:
       description: The phone number ID.

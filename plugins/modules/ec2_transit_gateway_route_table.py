@@ -411,11 +411,11 @@ def find_route_tables(client, module, include_deleting=False):
 
     if transit_gateway_route_table_id:
         route_table = get_route_table_by_id(client, module, transit_gateway_route_table_id)
-        if route_table and transit_gateway_id and route_table.get("TransitGatewayId") != transit_gateway_id:
+        if route_table and transit_gateway_id and route_table["TransitGatewayId"] != transit_gateway_id:
             module.fail_json(
                 msg=(
                     f"EC2 transit gateway route table {transit_gateway_route_table_id} belongs to transit gateway "
-                    f"{route_table.get('TransitGatewayId')}, not {transit_gateway_id}"
+                    f"{route_table['TransitGatewayId']}, not {transit_gateway_id}"
                 ),
                 transit_gateway_route_table_id=transit_gateway_route_table_id,
             )
@@ -534,7 +534,7 @@ def search_routes(client, module, transit_gateway_route_table_id, filters, chang
 
 def managed_static_route(route):
     # Prefix list references are not managed by this module, even if one reports a destination CIDR.
-    return route.get("Type") == "static" and route.get("State") != "deleted" and not route.get("PrefixListId")
+    return route["Type"] == "static" and route["State"] != "deleted" and not route.get("PrefixListId")
 
 
 def get_route(client, module, transit_gateway_route_table_id, destination_cidr_block, changed=False):
@@ -567,11 +567,11 @@ def desired_route_matches(route, desired):
     if route is None:
         return False
 
-    if route.get("State") not in ROUTE_PRESENT_STATES:
+    if route["State"] not in ROUTE_PRESENT_STATES:
         return False
 
     if desired.get("blackhole"):
-        return route.get("State") == "blackhole"
+        return route["State"] == "blackhole"
 
     return any(
         attachment.get("TransitGatewayAttachmentId") == desired["transit_gateway_attachment_id"]
@@ -731,7 +731,7 @@ def ensure_route_absent(
 
     # Return the route as EC2 left it; get_route() selects no route once it is deleted.
     route = response["Route"]
-    return True, None if route.get("State") == "deleted" else route
+    return True, None if route["State"] == "deleted" else route
 
 
 def route_attachment_ids(desired_routes):
@@ -833,7 +833,7 @@ def ensure_present(client, module):
         require_route_attachments(
             client,
             module,
-            route_table.get("TransitGatewayId") if route_table else transit_gateway_id,
+            route_table["TransitGatewayId"] if route_table else transit_gateway_id,
             attachment_ids,
         )
 
@@ -973,7 +973,7 @@ def ensure_present(client, module):
                         destination_cidr_block,
                         changed=mutated,
                     )
-                    if current_route and current_route.get("State") == "deleting":
+                    if current_route and current_route["State"] == "deleting":
                         if not module.check_mode:
                             wait_for_route_absent(
                                 client,
@@ -988,10 +988,10 @@ def ensure_present(client, module):
 
                     if desired_route_matches(current_route, desired_route):
                         current_route_changed = False
-                        if module.check_mode and module.params["wait"] and current_route.get("State") == "pending":
+                        if module.check_mode and module.params["wait"] and current_route["State"] == "pending":
                             # A real run waits for the matching route; only a non-blackhole route can be pending.
                             current_route = dict(current_route, State="active")
-                        elif wait and current_route.get("State") == "pending":
+                        elif wait and current_route["State"] == "pending":
                             current_route = wait_for_route(
                                 client,
                                 module,

@@ -135,7 +135,7 @@ pools:
           type: str
     pool_arn:
       description: The pool ARN.
-      returned: when returned by AWS
+      returned: always
       type: str
     pool_id:
       description: The pool ID.

@@ -66,13 +66,18 @@ def test_check_mode_projects_clearing_an_account_default():
 
 
 @pytest.mark.parametrize(
-    ("option", "value", "sdk_key"),
+    ("option", "value", "sdk_key", "first_gate"),
     [
-        ("http_tokens", "required", "HttpTokens"),
-        ("http_tokens_enforced", "enabled", "HttpTokensEnforced"),
+        ("http_tokens", "required", "HttpTokens", {"get_instance_metadata_defaults": ()}),
+        (
+            "http_tokens_enforced",
+            "enabled",
+            "HttpTokensEnforced",
+            {"get_instance_metadata_defaults": (), "modify_instance_metadata_defaults": ("HttpTokensEnforced",)},
+        ),
     ],
 )
-def test_update_projects_new_defaults_without_a_stale_refresh(option, value, sdk_key):
+def test_update_projects_new_defaults_without_a_stale_refresh(option, value, sdk_key, first_gate):
     client = Mock()
     client.modify_instance_metadata_defaults.return_value = {"Return": True}
     module = FakeModule(metadata_params(**{option: value}), client=client)
@@ -92,6 +97,8 @@ def test_update_projects_new_defaults_without_a_stale_refresh(option, value, sdk
     assert get_defaults.call_count == 1
     client.modify_instance_metadata_defaults.assert_called_once_with(**{sdk_key: value}, aws_retry=True)
     assert require.call_count == 2
+    # Only HttpTokensEnforced needs the newer botocore before reading the defaults.
+    assert require.call_args_list[0].args[3] == first_gate
     assert require.call_args.args[3] == {"modify_instance_metadata_defaults": (sdk_key,)}
 
 
@@ -156,20 +163,3 @@ def test_http_tokens_enforced_support_is_checked_before_reading(check_mode):
     assert "HttpTokensEnforced" in raised.value.values["msg"]
     get_defaults.assert_not_called()
     client.modify_instance_metadata_defaults.assert_not_called()
-
-
-def test_older_botocore_is_unaffected_without_http_tokens_enforced():
-    client = Mock()
-    client.modify_instance_metadata_defaults.return_value = {"Return": True}
-    module = FakeModule(metadata_params(http_tokens="required"), client=client)
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods", side_effect=require_without_http_tokens_enforced) as require,
-        patch.object(plugin, "get_instance_metadata_defaults", return_value={"http_tokens": "optional"}),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["changed"] is True
-    assert require.call_args_list[0].args[3] == {"get_instance_metadata_defaults": ()}
-    client.modify_instance_metadata_defaults.assert_called_once_with(HttpTokens="required", aws_retry=True)

@@ -171,57 +171,6 @@ def test_wait_returns_terminal_command_and_invocations():
     assert "Targets" not in client.send_command.call_args.kwargs
 
 
-def test_wait_retries_empty_invocations_when_targets_exist():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
-    module = FakeModule(send_params(wait=True), client=client)
-    command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 1}
-    with (
-        patch_time(0, 1, 2, 3),
-        patch.object(
-            sdk,
-            "paginated_query_with_retries",
-            side_effect=[
-                {"Commands": [command]},
-                {"CommandInvocations": []},
-                {"Commands": [command]},
-                {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}]},
-            ],
-        ),
-    ):
-        result = run(module)[0]
-
-    assert isinstance(result, ModuleExit)
-    assert result.values["command_invocations"] == [{"instance_id": "i-1", "status": "Success"}]
-
-
-def test_wait_retries_when_an_invocation_has_no_status():
-    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
-    module = FakeModule(send_params(instance_ids=["i-1", "i-2"], wait=True), client=client)
-    command = {"CommandId": "command-1", "Status": "Success", "TargetCount": 2}
-    with (
-        patch_time(0, 1, 2, 3),
-        patch.object(
-            sdk,
-            "paginated_query_with_retries",
-            side_effect=[
-                {"Commands": [command]},
-                {"CommandInvocations": [{"InstanceId": "i-1", "Status": "Success"}, {"InstanceId": "i-2"}]},
-                {"Commands": [command]},
-                {
-                    "CommandInvocations": [
-                        {"InstanceId": "i-1", "Status": "Success"},
-                        {"InstanceId": "i-2", "Status": "Success"},
-                    ]
-                },
-            ],
-        ),
-    ):
-        result = run(module)[0]
-
-    assert isinstance(result, ModuleExit)
-    assert len(result.values["command_invocations"]) == 2
-
-
 def test_successful_command_without_matched_targets_warns():
     client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
     module = FakeModule(send_params(wait=True), client=client)
@@ -421,35 +370,59 @@ def test_ssm_invisible_command_still_times_out():
     client.send_command.assert_called_once()
 
 
-@pytest.mark.parametrize("partial_copies", [1, 2])
-def test_ssm_waits_for_all_target_invocations(partial_copies):
+SUCCESS_1 = {"CommandId": "command-1", "InstanceId": "i-1", "Status": "Success"}
+SUCCESS_2 = {"CommandId": "command-1", "InstanceId": "i-2", "Status": "Success"}
+FAILED_2 = {"CommandId": "command-1", "InstanceId": "i-2", "Status": "Failed"}
+
+
+@pytest.mark.parametrize(
+    ("first_invocations", "final_invocations", "max_errors", "outcome"),
+    [
+        # Run Command can list no invocations yet while targets exist.
+        ([], [SUCCESS_1, SUCCESS_2], None, ModuleExit),
+        # AWS can expose an invocation before populating its status.
+        ([SUCCESS_1, {"CommandId": "command-1", "InstanceId": "i-2"}], [SUCCESS_1, SUCCESS_2], None, ModuleExit),
+        # Invocations for fewer instances than the target count, even repeated, are polled again; max_errors does not
+        # hide the failed invocation.
+        ([SUCCESS_1], [SUCCESS_1, FAILED_2], "2", ModuleFail),
+        ([SUCCESS_1, SUCCESS_1], [SUCCESS_1, FAILED_2], "2", ModuleFail),
+    ],
+    ids=["no-invocations", "invocation-without-status", "one-target-reported", "one-target-reported-twice"],
+)
+def test_wait_polls_again_until_every_target_invocation_is_terminal(
+    first_invocations, final_invocations, max_errors, outcome
+):
     command = {
-        "CommandId": "review-command",
+        "CommandId": "command-1",
         "Status": "Success",
         "TargetCount": 2,
         "CompletedCount": 2,
-        "ErrorCount": 1,
+        "ErrorCount": 1 if outcome is ModuleFail else 0,
     }
-    success = {"CommandId": "review-command", "InstanceId": "i-1", "Status": "Success"}
-    failed = {"CommandId": "review-command", "InstanceId": "i-2", "Status": "Failed"}
-    client = Mock(send_command=Mock(return_value={"Command": command}))
-    module = FakeModule(send_params(wait=True, instance_ids=["i-1", "i-2"], max_errors="2"), client=client)
+    client = Mock(send_command=Mock(return_value={"Command": {"CommandId": "command-1", "Status": "Pending"}}))
+    module = FakeModule(send_params(instance_ids=["i-1", "i-2"], max_errors=max_errors, wait=True), client=client)
     with (
-        patch.object(plugin.time, "sleep"),
+        patch_time(0, 1, 2, 3),
         patch.object(
             sdk,
             "paginated_query_with_retries",
             side_effect=[
                 {"Commands": [command]},
-                {"CommandInvocations": [success] * partial_copies},
+                {"CommandInvocations": first_invocations},
                 {"Commands": [command]},
-                {"CommandInvocations": [success, failed]},
+                {"CommandInvocations": final_invocations},
             ],
         ) as query,
     ):
         result = run(module)[0]
 
-    assert isinstance(result, ModuleFail)
+    assert isinstance(result, outcome)
     assert query.call_count == 4
-    assert "did not complete successfully" in result.values["msg"]
     assert len(result.values["command_invocations"]) == 2
+    if outcome is ModuleFail:
+        assert "did not complete successfully" in result.values["msg"]
+    else:
+        assert result.values["command_invocations"] == [
+            {"command_id": "command-1", "instance_id": "i-1", "status": "Success"},
+            {"command_id": "command-1", "instance_id": "i-2", "status": "Success"},
+        ]

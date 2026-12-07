@@ -25,42 +25,6 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
 )
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_equivalent_ipv6_target_is_idempotent(check_mode):
-    module = FakeModule(
-        {
-            "domain_name": "example.com",
-            "name": "main",
-            "purge_tags": True,
-            "resolver_endpoint_id": "rslvr-out-1",
-            "rule_type": "FORWARD",
-            "tags": None,
-            "target_ips": [{"ipv6": "2001:0DB8:0000:0000:0000:0000:0000:0010"}],
-            "wait": False,
-            "wait_timeout": 300,
-        },
-        check_mode=check_mode,
-    )
-    current = {
-        "DomainName": "example.com",
-        "Id": "rslvr-rr-1",
-        "ResolverEndpointId": "rslvr-out-1",
-        "RuleType": "FORWARD",
-        "TargetIps": [{"Ipv6": "2001:db8::10", "Port": 53, "Protocol": "Do53"}],
-    }
-    client = Mock()
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert not raised.value.values["changed"]
-    assert raised.value.values["resolver_rule"]["target_ips"][0]["ipv6"] == "2001:db8::10"
-    assert not client.mock_calls
-
-
 def test_absent_waits_for_deleting_rule_without_deleting_again():
     client = Mock()
     module = FakeModule({"name": "rule", "wait": True, "wait_timeout": 300})
@@ -581,18 +545,6 @@ def test_requests_send_supplied_values_without_comparison_defaults():
     }
 
 
-def test_omitted_target_fields_match_the_values_aws_stored():
-    module = FakeModule(rule_params())
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(Mock(), module)
-
-    assert result.value.values["changed"] is False
-
-
 def test_waiting_for_a_complete_rule_stops_when_it_is_deleting():
     model = plugin.ROUTE53_RESOLVER_RULE_WAITER_MODEL_DATA
     complete = {a["expected"]: a["state"] for a in model["resolver_rule_complete"]["acceptors"]}
@@ -1065,19 +1017,42 @@ def empty_sni_target(**overrides):
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_empty_server_name_indication_matches_a_target_without_one(check_mode):
-    # AWS stores an empty server name indication as no value.
+@pytest.mark.parametrize(
+    ("target", "stored", "expected"),
+    [
+        # Omitted target fields match the values AWS stored.
+        (
+            empty_sni_target(server_name_indication=None),
+            {"Ip": "192.0.2.1", "Port": 53, "Protocol": "Do53"},
+            {"ip": "192.0.2.1", "port": 53, "protocol": "Do53"},
+        ),
+        # AWS stores an empty server name indication as no value.
+        (
+            empty_sni_target(),
+            {"Ip": "192.0.2.1", "Port": 53, "Protocol": "Do53"},
+            {"ip": "192.0.2.1", "port": 53, "protocol": "Do53"},
+        ),
+        # AWS stores an IPv6 target address in compressed lowercase form.
+        (
+            empty_sni_target(ip=None, ipv6="2001:0DB8:0000:0000:0000:0000:0000:0010", server_name_indication=None),
+            {"Ipv6": "2001:db8::10", "Port": 53, "Protocol": "Do53"},
+            {"ipv6": "2001:db8::10", "port": 53, "protocol": "Do53"},
+        ),
+    ],
+    ids=["sni-omitted", "sni-empty", "ipv6-uncompressed"],
+)
+def test_equivalent_target_matches_the_stored_target(check_mode, target, stored, expected):
     client = Mock()
-    module = FakeModule(rule_params(target_ips=[empty_sni_target()]), check_mode=check_mode)
+    module = FakeModule(rule_params(target_ips=[target]), check_mode=check_mode)
     with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
+        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule(TargetIps=[stored])),
         patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
         pytest.raises(ModuleExit) as result,
     ):
         plugin.ensure_present(client, module)
 
     assert result.value.values["changed"] is False
-    assert result.value.values["resolver_rule"]["target_ips"] == [{"ip": "192.0.2.1", "port": 53, "protocol": "Do53"}]
+    assert result.value.values["resolver_rule"]["target_ips"] == [expected]
     assert not client.mock_calls
 
 

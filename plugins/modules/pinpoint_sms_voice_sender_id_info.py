@@ -147,7 +147,7 @@ sender_ids:
       type: str
     sender_id_arn:
       description: The sender ID ARN.
-      returned: when returned by AWS
+      returned: always
       type: str
     tags:
       description: The sender ID tags with key case preserved.

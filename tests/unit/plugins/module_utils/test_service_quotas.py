@@ -118,37 +118,35 @@ def test_get_quota_rejects_an_invalid_context_fallback():
     assert "mismatched quota context" in raised.value.values["msg"]
 
 
-def test_get_quota_reports_context_fallback_failures():
-    client = Mock()
-    client.get_service_quota.side_effect = [
-        sdk_error("NoSuchResourceException", "GetServiceQuota"),
-        sdk_error("AccessDeniedException", "GetServiceQuota"),
-    ]
-
-    with pytest.raises(ModuleFail) as raised:
-        get_quota(client, FakeModule({}), "ec2", "L-1", "arn:context")
-
-    assert raised.value.values["msg"] == "Unable to get AWS service quota ec2/L-1 for arn:context"
-
-
 @pytest.mark.parametrize(
-    ("applied_error", "default_error", "message"),
+    ("context_id", "applied_error", "default_error", "message"),
     [
-        (sdk_error("AccessDeniedException", "GetServiceQuota"), None, "Unable to get AWS service quota ec2/L-1"),
+        (None, sdk_error("AccessDeniedException", "GetServiceQuota"), None, "Unable to get AWS service quota ec2/L-1"),
         (
+            None,
             sdk_error("NoSuchResourceException", "GetServiceQuota"),
             sdk_error("AccessDeniedException", "GetAWSDefaultServiceQuota"),
             "Unable to get AWS default service quota ec2/L-1",
         ),
+        (
+            "arn:context",
+            [
+                sdk_error("NoSuchResourceException", "GetServiceQuota"),
+                sdk_error("AccessDeniedException", "GetServiceQuota"),
+            ],
+            None,
+            "Unable to get AWS service quota ec2/L-1 for arn:context",
+        ),
     ],
+    ids=["applied", "default", "context-fallback"],
 )
-def test_get_quota_reports_lookup_failures(applied_error, default_error, message):
+def test_get_quota_reports_lookup_failures(context_id, applied_error, default_error, message):
     client = Mock()
     client.get_service_quota.side_effect = applied_error
     client.get_aws_default_service_quota.side_effect = default_error
 
     with pytest.raises(ModuleFail) as raised:
-        get_quota(client, FakeModule({}), "ec2", "L-1")
+        get_quota(client, FakeModule({}), "ec2", "L-1", context_id)
 
     assert raised.value.values["msg"] == message
 

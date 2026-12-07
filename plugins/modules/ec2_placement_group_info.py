@@ -171,7 +171,7 @@ def describe_placement_group_by_id(client, module, group_id, request):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg=f"Unable to describe EC2 placement group {group_id}")
 
-    return response.get("PlacementGroups", [])
+    return response["PlacementGroups"]
 
 
 def main():

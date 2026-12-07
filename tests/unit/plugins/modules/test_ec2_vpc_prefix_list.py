@@ -31,6 +31,7 @@ def test_sdk_validation_starts_with_lookup_only():
         {
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}],
+            "max_entries": None,
             "name": "main",
             "purge_tags": True,
             "state": "present",
@@ -170,18 +171,22 @@ def test_additive_check_mode_preserves_unmanaged_tags():
     current = {
         "AddressFamily": "IPv4",
         "MaxEntries": 1,
+        "OwnerId": OWNER,
         "PrefixListId": "pl-1",
         "PrefixListName": "main",
+        "State": "create-complete",
         "Tags": [
             {"Key": "keep", "Value": "yes"},
             {"Key": "managed", "Value": "old"},
         ],
+        "Version": 1,
     }
     entries = [{"Cidr": "10.0.0.0/8"}]
     module = FakeModule(
         {
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}],
+            "max_entries": None,
             "name": "main",
             "purge_tags": False,
             "tags": {"managed": "new"},
@@ -214,8 +219,10 @@ def test_entry_replacement_is_one_request_before_shrinking():
     initial = {
         "AddressFamily": "IPv4",
         "MaxEntries": 2,
+        "OwnerId": OWNER,
         "PrefixListId": "pl-1",
         "PrefixListName": "main",
+        "State": "create-complete",
         "Tags": [],
         "Version": 1,
     }
@@ -251,7 +258,7 @@ def test_entry_replacement_is_one_request_before_shrinking():
 
 
 def test_present_entries_must_be_unique_and_fit():
-    base = {"address_family": "IPv4", "name": "main", "state": "present", "tags": None}
+    base = {"address_family": "IPv4", "max_entries": None, "name": "main", "state": "present", "tags": None}
     cases = [
         (
             dict(base, entries=[{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}], max_entries=1),
@@ -489,6 +496,7 @@ def test_address_family_change_preserves_prefix_list(check_mode):
         {
             "address_family": "IPv6",
             "entries": [{"cidr": "2001:db8::/32"}],
+            "max_entries": None,
             "name": "main",
             "purge_tags": True,
             "tags": {"new": "value"},
@@ -499,8 +507,10 @@ def test_address_family_change_preserves_prefix_list(check_mode):
     current = {
         "AddressFamily": "IPv4",
         "MaxEntries": 1,
+        "OwnerId": OWNER,
         "PrefixListId": "pl-old",
         "PrefixListName": "main",
+        "State": "create-complete",
         "Version": 1,
     }
     client = Mock()
@@ -525,6 +535,7 @@ def test_waited_update_fails_when_another_writer_changes_the_prefix_list():
         {
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}],
+            "max_entries": None,
             "name": "main",
             "purge_tags": True,
             "tags": None,
@@ -534,8 +545,10 @@ def test_waited_update_fails_when_another_writer_changes_the_prefix_list():
     current = {
         "AddressFamily": "IPv4",
         "MaxEntries": 1,
+        "OwnerId": OWNER,
         "PrefixListId": "pl-old",
         "PrefixListName": "main",
+        "State": "create-complete",
         "Tags": [],
         "Version": 1,
     }
@@ -588,6 +601,7 @@ def test_matching_prefix_list_readiness(state, wait_enabled, check_mode):
             "name": "example",
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}],
+            "max_entries": None,
             "tags": None,
             "purge_tags": True,
             "wait": wait_enabled,
@@ -599,6 +613,7 @@ def test_matching_prefix_list_readiness(state, wait_enabled, check_mode):
         "PrefixListName": "example",
         "AddressFamily": "IPv4",
         "MaxEntries": 1,
+        "OwnerId": OWNER,
         "Version": 1,
         "State": state,
     }
@@ -863,6 +878,7 @@ def test_add_entries_without_wait_returns_modified_version_and_state():
             "name": "example",
             "address_family": "IPv4",
             "entries": [{"cidr": "10.0.0.0/8"}, {"cidr": "192.0.2.0/24"}],
+            "max_entries": None,
             "tags": None,
             "purge_tags": True,
             "wait": False,

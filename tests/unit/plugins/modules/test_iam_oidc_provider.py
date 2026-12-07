@@ -17,6 +17,30 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
 )
 
 
+def oidc_params(**overrides):
+    params = {
+        "client_id_list": None,
+        "purge_tags": True,
+        "tags": None,
+        "thumbprint_list": None,
+        "url": "https://example.com/id",
+    }
+    params.update(overrides)
+    return params
+
+
+def oidc_provider(**overrides):
+    provider = {
+        "ClientIDList": ["keep"],
+        "OpenIDConnectProviderArn": "arn:provider",
+        "Tags": [],
+        "ThumbprintList": ["old-thumbprint"],
+        "Url": "example.com/id",
+    }
+    provider.update(overrides)
+    return provider
+
+
 @pytest.mark.parametrize("error_code", ["ConcurrentModification", "AccessDenied"])
 def test_configured_retry_handles_concurrent_modification_only(error_code):
     module = FakeModule({"state": "absent", "url": "https://issuer.example", "tags": None}, client=Mock())
@@ -226,21 +250,8 @@ def test_empty_thumbprint_list_is_rejected_before_aws_calls():
 
 def test_thumbprint_case_does_not_trigger_an_update():
     client = Mock()
-    module = FakeModule(
-        {
-            "client_id_list": [],
-            "purge_tags": True,
-            "tags": None,
-            "thumbprint_list": ["A" * 40],
-            "url": "https://example.com/id",
-        }
-    )
-    current = {
-        "ClientIDList": [],
-        "OpenIDConnectProviderArn": "arn:provider",
-        "ThumbprintList": ["a" * 40],
-        "Url": "example.com/id",
-    }
+    module = FakeModule(oidc_params(client_id_list=[], thumbprint_list=["A" * 40]))
+    current = oidc_provider(ClientIDList=[], ThumbprintList=["a" * 40])
     with (
         patch.object(plugin, "get_provider_by_url", return_value=current),
         pytest.raises(ModuleExit) as raised,
@@ -253,21 +264,8 @@ def test_thumbprint_case_does_not_trigger_an_update():
 
 def test_existing_provider_reconciles_client_ids_and_thumbprints():
     client = Mock()
-    module = FakeModule(
-        {
-            "client_id_list": ["keep", "new"],
-            "purge_tags": True,
-            "tags": None,
-            "thumbprint_list": ["new-thumbprint"],
-            "url": "https://example.com/id",
-        }
-    )
-    current = {
-        "ClientIDList": ["keep", "old"],
-        "OpenIDConnectProviderArn": "arn:provider",
-        "ThumbprintList": ["old-thumbprint"],
-        "Url": "example.com/id",
-    }
+    module = FakeModule(oidc_params(client_id_list=["keep", "new"], thumbprint_list=["new-thumbprint"]))
+    current = oidc_provider(ClientIDList=["keep", "old"])
     with (
         patch.object(plugin, "get_provider_by_url", return_value=current),
         patch.object(plugin, "get_provider_by_arn") as get_provider_by_arn,
@@ -355,13 +353,11 @@ def test_new_provider_request_deduplicates_ids_and_includes_tags():
     client = Mock()
     client.create_open_id_connect_provider.return_value = {"OpenIDConnectProviderArn": "arn:provider"}
     module = FakeModule(
-        {
-            "client_id_list": ["client-b", "client-a", "client-a"],
-            "purge_tags": True,
-            "tags": {"Name": "main"},
-            "thumbprint_list": ["thumbprint", "thumbprint"],
-            "url": "https://example.com/id",
-        }
+        oidc_params(
+            client_id_list=["client-b", "client-a", "client-a"],
+            tags={"Name": "main"},
+            thumbprint_list=["thumbprint", "thumbprint"],
+        )
     )
     with (
         patch.object(plugin, "get_provider_by_url", return_value=None),
@@ -391,15 +387,7 @@ def test_new_provider_request_deduplicates_ids_and_includes_tags():
 def test_new_provider_omits_unset_lists_so_aws_applies_its_defaults():
     client = Mock()
     client.create_open_id_connect_provider.return_value = {"OpenIDConnectProviderArn": "arn:provider"}
-    module = FakeModule(
-        {
-            "client_id_list": ["sts.amazonaws.com"],
-            "purge_tags": True,
-            "tags": None,
-            "thumbprint_list": None,
-            "url": "https://example.com/id",
-        }
-    )
+    module = FakeModule(oidc_params(client_id_list=["sts.amazonaws.com"]))
     with (
         patch.object(plugin, "get_provider_by_url", return_value=None),
         patch.object(plugin, "get_provider_by_arn", return_value=None),
@@ -418,21 +406,8 @@ def test_new_provider_omits_unset_lists_so_aws_applies_its_defaults():
 
 def test_omitted_lists_leave_an_existing_provider_unchanged():
     client = Mock()
-    current = {
-        "ClientIDList": ["client"],
-        "OpenIDConnectProviderArn": "arn:provider",
-        "ThumbprintList": ["a" * 40],
-        "Url": "example.com/id",
-    }
-    module = FakeModule(
-        {
-            "client_id_list": None,
-            "purge_tags": True,
-            "tags": None,
-            "thumbprint_list": None,
-            "url": "https://example.com/id",
-        }
-    )
+    current = oidc_provider(ClientIDList=["client"], ThumbprintList=["a" * 40])
+    module = FakeModule(oidc_params())
     with (
         patch.object(plugin, "get_provider_by_url", return_value=current),
         pytest.raises(ModuleExit) as raised,
@@ -445,21 +420,8 @@ def test_omitted_lists_leave_an_existing_provider_unchanged():
 
 def test_empty_client_id_list_removes_all_client_ids():
     client = Mock()
-    current = {
-        "ClientIDList": ["client-a", "client-b"],
-        "OpenIDConnectProviderArn": "arn:provider",
-        "ThumbprintList": ["a" * 40],
-        "Url": "example.com/id",
-    }
-    module = FakeModule(
-        {
-            "client_id_list": [],
-            "purge_tags": True,
-            "tags": None,
-            "thumbprint_list": None,
-            "url": "https://example.com/id",
-        }
-    )
+    current = oidc_provider(ClientIDList=["client-a", "client-b"], ThumbprintList=["a" * 40])
+    module = FakeModule(oidc_params(client_id_list=[]))
     with (
         patch.object(plugin, "get_provider_by_url", return_value=current),
         patch.object(plugin, "require_client_methods"),
@@ -471,30 +433,6 @@ def test_empty_client_id_list_removes_all_client_ids():
     assert raised.value.values["open_id_connect_provider"]["client_id_list"] == []
     assert client.remove_client_id_from_open_id_connect_provider.call_count == 2
     client.update_open_id_connect_provider_thumbprint.assert_not_called()
-
-
-def oidc_params(**overrides):
-    params = {
-        "client_id_list": None,
-        "purge_tags": True,
-        "tags": None,
-        "thumbprint_list": None,
-        "url": "https://example.com/id",
-    }
-    params.update(overrides)
-    return params
-
-
-def oidc_provider(**overrides):
-    provider = {
-        "ClientIDList": ["keep"],
-        "OpenIDConnectProviderArn": "arn:provider",
-        "Tags": [],
-        "ThumbprintList": ["old-thumbprint"],
-        "Url": "example.com/id",
-    }
-    provider.update(overrides)
-    return provider
 
 
 @pytest.mark.parametrize(("client_id_list", "changed"), [(["keep", "new"], True), (None, False)])
@@ -843,7 +781,7 @@ def test_update_returns_an_unwritten_list_as_iam_keeps_it(check_mode, client_id_
     # IAM keeps the order of a list that no call writes, so that list is returned as IAM reported it. Written client
     # IDs are returned as IAM keeps them: the remaining IDs in their order, then the added ones.
     client = Mock()
-    current = oidc_provider(ClientIDList=["b", "a"], Tags=[], ThumbprintList=["f" * 40, "a" * 40])
+    current = oidc_provider(ClientIDList=["b", "a"], ThumbprintList=["f" * 40, "a" * 40])
     module = FakeModule(
         oidc_params(client_id_list=client_id_list, thumbprint_list=thumbprint_list), check_mode=check_mode
     )
@@ -886,7 +824,7 @@ def test_written_client_ids_are_returned_in_the_order_iam_keeps(current_client_i
     def remove(**kwargs):
         stored.remove(kwargs["ClientID"])
 
-    current = oidc_provider(ClientIDList=current_client_ids, Tags=[])
+    current = oidc_provider(ClientIDList=current_client_ids)
     results = {}
     for check_mode in (True, False):
         client = Mock(

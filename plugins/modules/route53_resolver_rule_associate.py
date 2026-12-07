@@ -286,27 +286,13 @@ def ensure_present(client, module, deadline=None):
             )
             return ensure_present(client, module, deadline=deadline)
 
-    current_association = (
-        {
-            "name": association.get("Name"),
-            "resolver_rule_id": association.get("ResolverRuleId"),
-            "vpc_id": association.get("VPCId"),
-        }
-        if association
-        else None
-    )
-    desired_association = {
-        "name": name,
-        "resolver_rule_id": resolver_rule_id,
-        "vpc_id": vpc_id,
-    }
-    if name is None and current_association is not None:
-        # An omitted name keeps the current name instead of replacing the association.
-        desired_association["name"] = current_association["name"]
+    # An omitted name keeps the current name instead of replacing the association.
+    desired_name = name if name is not None else (association or {}).get("Name")
 
     failed = association is not None and association.get("Status") == "FAILED"
-    # A failed association cannot be updated, so it is replaced.
-    changed = failed or (current_association or {}) != desired_association
+    # The association was found by its exact rule and VPC, so only its name can differ. A failed association cannot be
+    # updated, so it is replaced.
+    changed = association is None or failed or association.get("Name") != desired_name
 
     if (
         (changed or module.params["wait"])
@@ -351,8 +337,8 @@ def ensure_present(client, module, deadline=None):
             )
 
         request = {"ResolverRuleId": resolver_rule_id, "VPCId": vpc_id}
-        if desired_association["name"] is not None:
-            request["Name"] = desired_association["name"]
+        if desired_name is not None:
+            request["Name"] = desired_name
 
         try:
             response = client.associate_resolver_rule(**request, aws_retry=True)
@@ -382,8 +368,8 @@ def ensure_present(client, module, deadline=None):
             "Status": "COMPLETE" if module.params["wait"] else "CREATING",
             "VPCId": vpc_id,
         }
-        if desired_association["name"] is not None:
-            association["Name"] = desired_association["name"]
+        if desired_name is not None:
+            association["Name"] = desired_name
 
     result = {
         "changed": changed,
@@ -395,7 +381,7 @@ def ensure_present(client, module, deadline=None):
     if name is not None:
         result["name"] = name
 
-    resolver_rule_association_id = (association or {}).get("Id")
+    resolver_rule_association_id = association.get("Id")
 
     if resolver_rule_association_id is not None:
         result["resolver_rule_association_id"] = resolver_rule_association_id

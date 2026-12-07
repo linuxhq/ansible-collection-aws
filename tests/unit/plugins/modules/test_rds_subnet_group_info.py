@@ -82,31 +82,30 @@ def test_group_deleted_before_tag_lookup_is_skipped():
     assert raised.value.values["subnet_groups"] == []
 
 
-def test_empty_results_do_not_require_tag_lookup():
-    module = FakeModule({"name": None}, client=Mock())
+@pytest.mark.parametrize(
+    ("name", "query"),
+    [
+        (None, {"return_value": {"DBSubnetGroups": []}}),
+        (
+            "missing",
+            {
+                "side_effect": ClientError(
+                    {"Error": {"Code": "DBSubnetGroupNotFoundFault", "Message": "missing"}}, "DescribeDBSubnetGroups"
+                )
+            },
+        ),
+    ],
+    ids=["no-groups", "missing-named-group"],
+)
+def test_no_groups_return_an_empty_list_without_tag_lookup(name, query):
+    module = FakeModule({"name": name}, client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "paginated_query_with_retries", return_value={"DBSubnetGroups": []}),
+        patch.object(plugin, "paginated_query_with_retries", **query),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
     assert raised.value.values["subnet_groups"] == []
     assert require.call_count == 1
-
-
-def test_missing_named_group_returns_an_empty_list():
-    error = ClientError(
-        {"Error": {"Code": "DBSubnetGroupNotFoundFault", "Message": "missing"}}, "DescribeDBSubnetGroups"
-    )
-    module = FakeModule({"name": "missing"}, client=Mock())
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "paginated_query_with_retries", side_effect=error),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    assert raised.value.values["subnet_groups"] == []

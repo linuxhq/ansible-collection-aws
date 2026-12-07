@@ -338,7 +338,7 @@ def describe_pools(client, module, changed=False, **request):
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, changed=changed, msg="Unable to describe Pinpoint SMS Voice V2 pools")
 
-    return response.get("Pools", [])
+    return response["Pools"]
 
 
 def describe_pool(client, module, pool_id, changed=False):
