@@ -79,50 +79,40 @@ def test_empty_results_require_only_the_accelerator_listing():
     require.assert_not_called()
 
 
-def test_endpoint_groups_are_nested_under_their_listener():
+def run_listing(params, accelerators, listing):
+    """Run main() over listed accelerators; listing is the paginated_query_with_retries side effect."""
     client = Mock()
-    client.list_tags_for_resource.return_value = {"Tags": []}
-    module = FakeModule(
-        {
-            "arn": "arn:accelerator",
-            "include_endpoint_groups": True,
-            "include_listeners": False,
-        },
-        client=client,
-    )
+    client.list_tags_for_resource.return_value = {"Tags": [{"Key": "Env", "Value": "Prod"}]}
+    module = FakeModule(dict({"arn": None}, **params), client=client)
+    require = Mock()
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(
-            plugin, "get_accelerator_by_arn", return_value={"AcceleratorArn": "arn:accelerator", "Name": "main"}
-        ),
-        patch.object(
-            plugin,
-            "paginated_query_with_retries",
-            side_effect=[
-                {"Listeners": [{"ListenerArn": "arn:listener"}]},
-                {"EndpointGroups": [{"EndpointGroupArn": "arn:endpoint-group"}]},
-            ],
-        ),
+        patch.object(plugin, "require_client_methods", require),
+        patch.object(plugin, "list_accelerators", return_value=accelerators),
+        patch.object(plugin, "paginated_query_with_retries", side_effect=listing) as query,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
-    listener = raised.value.values["accelerators"][0]["listeners"][0]
-    assert listener["accelerator_arn"] == "arn:accelerator"
-    assert listener["endpoint_groups"][0]["endpoint_group_arn"] == "arn:endpoint-group"
+    return raised.value.values, client, require, query
 
 
 def test_listing_methods_are_checked_once_for_every_accelerator_and_listener():
     accelerators = [{"AcceleratorArn": "arn:a", "Name": "a"}, {"AcceleratorArn": "arn:b", "Name": "b"}]
-    listeners = {"Listeners": [{"ListenerArn": "arn:l1"}, {"ListenerArn": "arn:l2"}]}
-    run = run_listing(
-        {"include_endpoint_groups": True, "include_listeners": False},
-        accelerators,
-        lambda client, method, **kwargs: listeners if method == "list_listeners" else {"EndpointGroups": []},
-    )
+
+    def listing(client, method, **kwargs):
+        # Each call returns new items, as the paginator does.
+        if method == "list_listeners":
+            return {"Listeners": [{"ListenerArn": "arn:l1"}, {"ListenerArn": "arn:l2"}]}
+
+        return {"EndpointGroups": [{"EndpointGroupArn": "arn:endpoint-group"}]}
+
+    run = run_listing({"include_endpoint_groups": True, "include_listeners": False}, accelerators, listing)
 
     assert len(run[0]["accelerators"]) == 2
+    listener = run[0]["accelerators"][0]["listeners"][0]
+    assert listener["accelerator_arn"] == "arn:a"
+    assert listener["endpoint_groups"][0]["endpoint_group_arn"] == "arn:endpoint-group"
     checked = [method for call in run[2].call_args_list for method in call.args[3]]
     assert checked.count("list_listeners") == 1
     assert checked.count("list_endpoint_groups") == 1
@@ -145,24 +135,6 @@ def test_missing_accelerator_arn_returns_an_empty_list():
     assert raised.value.values["accelerators"] == []
     get_accelerator_by_arn.assert_called_once_with(client, module, "arn:missing")
     client.list_tags_for_resource.assert_not_called()
-
-
-def run_listing(params, accelerators, listing):
-    """Run main() over listed accelerators; listing is the paginated_query_with_retries side effect."""
-    client = Mock()
-    client.list_tags_for_resource.return_value = {"Tags": [{"Key": "Env", "Value": "Prod"}]}
-    module = FakeModule(dict({"arn": None}, **params), client=client)
-    require = Mock()
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods", require),
-        patch.object(plugin, "list_accelerators", return_value=accelerators),
-        patch.object(plugin, "paginated_query_with_retries", side_effect=listing) as query,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.main()
-
-    return raised.value.values, client, require, query
 
 
 def test_accelerator_disappearing_before_its_listeners_are_listed_is_omitted():

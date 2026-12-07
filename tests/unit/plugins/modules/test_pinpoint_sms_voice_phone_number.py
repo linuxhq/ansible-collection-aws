@@ -68,7 +68,7 @@ def test_documented_returns_cover_the_sdk_shape(shape_name):
     assert_documents_shape(documented_returns(plugin)["phone_number"]["contains"], "pinpoint-sms-voice-v2", shape_name)
 
 
-def test_new_number_request_sends_deduplicated_capabilities():
+def test_new_number_request_sends_deduplicated_capabilities_and_omits_unset_settings():
     client = Mock()
     client.request_phone_number.return_value = existing_number(NumberCapabilities=["SMS", "VOICE"], Status="PENDING")
     module = FakeModule(phone_number_params(number_capabilities=["VOICE", "SMS", "SMS"]))
@@ -79,7 +79,11 @@ def test_new_number_request_sends_deduplicated_capabilities():
     ):
         run_ensure_present(client, module)
 
-    assert client.request_phone_number.call_args.kwargs["NumberCapabilities"] == ["SMS", "VOICE"]
+    request = client.request_phone_number.call_args.kwargs
+    assert request["NumberCapabilities"] == ["SMS", "VOICE"]
+    assert "DeletionProtectionEnabled" not in request
+    assert "InternationalSendingEnabled" not in request
+    assert "OptOutListName" not in request
 
 
 def test_simulator_numbers_require_transactional_messages():
@@ -442,54 +446,6 @@ def test_get_phone_number_accepts_an_arn():
     assert result["PhoneNumberId"] == "phone-1"
 
 
-def test_absent_removes_pool_and_deletion_protection_before_release():
-    client = Mock()
-    client.update_phone_number.return_value = {
-        "DeletionProtectionEnabled": False,
-        "PhoneNumberId": "phone-1",
-        "Status": "PENDING",
-    }
-    client.release_phone_number.return_value = {
-        "PhoneNumberId": "phone-1",
-        "Status": "DELETED",
-    }
-    module = FakeModule({"phone_number_id": "phone-1", "state": "absent", "tags": None})
-
-    with (
-        patch.object(
-            plugin,
-            "get_phone_number",
-            return_value=existing_number(PhoneNumberArn="arn:phone-1", PoolId="pool-1"),
-        ),
-        patch.object(
-            plugin,
-            "wait_for_phone_number_active",
-            return_value=existing_number(),
-        ) as wait_for_phone_number_active,
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_absent(client, module)
-
-    client.disassociate_origination_identity.assert_called_once_with(
-        IsoCountryCode="US",
-        OriginationIdentity="phone-1",
-        PoolId="pool-1",
-        aws_retry=True,
-    )
-    client.update_phone_number.assert_called_once_with(
-        PhoneNumberId="phone-1",
-        DeletionProtectionEnabled=False,
-        aws_retry=True,
-    )
-    assert wait_for_phone_number_active.call_args_list == [
-        call(client, module, "phone-1", changed=True),
-        call(client, module, "phone-1", changed=True),
-    ]
-    client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-1", aws_retry=True)
-    assert raised.value.values["changed"]
-
-
 def test_absent_disassociates_with_the_phone_number_country_before_release():
     """Older botocore models require IsoCountryCode, so the number's own country is sent and gated."""
     client = Mock()
@@ -730,23 +686,6 @@ def test_omitted_settings_leave_the_matched_number_unchanged():
     assert result.value.values["changed"] is False
     client.update_phone_number.assert_not_called()
     client.request_phone_number.assert_not_called()
-
-
-def test_new_number_request_omits_unset_settings():
-    client = Mock()
-    client.request_phone_number.return_value = existing_number(DeletionProtectionEnabled=False, Status="PENDING")
-    module = FakeModule(phone_number_params())
-    with (
-        patch.object(plugin, "query_list", return_value=[]),
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleExit),
-    ):
-        run_ensure_present(client, module)
-
-    request = client.request_phone_number.call_args.kwargs
-    assert "DeletionProtectionEnabled" not in request
-    assert "InternationalSendingEnabled" not in request
-    assert "OptOutListName" not in request
 
 
 REGISTRATION_ARN = "arn:aws:sms-voice:us-east-1:111111111111:registration/registration-1"
@@ -1898,7 +1837,7 @@ def test_absent_without_phone_number_id_releases_the_number_with_the_name_tag():
         PhoneNumberId="phone-2", DeletionProtectionEnabled=False, aws_retry=True
     )
     client.release_phone_number.assert_called_once_with(PhoneNumberId="phone-2", aws_retry=True)
-    assert {args[2] for args, kwargs in wait.call_args_list} == {"phone-2"}
+    assert wait.call_args_list == [call(client, module, "phone-2", changed=True)] * 2
     assert raised.value.values["changed"] is True
     assert raised.value.values["phone_number_id"] == "phone-2"
 

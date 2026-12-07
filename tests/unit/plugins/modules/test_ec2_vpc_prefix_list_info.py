@@ -134,7 +134,7 @@ def test_target_version_is_used_for_entries():
         patch.object(
             plugin,
             "query_list",
-            return_value=[{"PrefixListId": "pl-1", "PrefixListName": "main"}],
+            return_value=[{"OwnerId": "123456789012", "PrefixListId": "pl-1", "PrefixListName": "main"}],
         ) as query,
         patch.object(
             plugin,

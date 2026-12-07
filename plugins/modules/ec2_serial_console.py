@@ -111,7 +111,7 @@ def main():
 
     current = get_serial_console_access(client, module)
 
-    changed = current.get("serial_console_access_enabled") != desired_enabled
+    changed = current["serial_console_access_enabled"] != desired_enabled
 
     if changed and current.get("managed_by") == "declarative-policy":
         module.fail_json(

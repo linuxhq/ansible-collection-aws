@@ -27,6 +27,110 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
 FakeModule = partial(utils.FakeModule, defaults={"wait_delay": 10, "wait_timeout": 600})
 
 
+def review_listener(arn, start, end, protocol="TCP", client_affinity="NONE"):
+    return {
+        "listener_arn": arn,
+        "protocol": protocol,
+        "client_affinity": client_affinity,
+        "port_ranges": [{"from_port": start, "to_port": end}],
+    }
+
+
+def review_desired(start, end):
+    return {
+        "protocol": "TCP",
+        "client_affinity": "NONE",
+        "endpoint_groups": None,
+        "port_ranges": [{"from_port": start, "to_port": end}],
+    }
+
+
+def unset_endpoint_group(**settings):
+    desired = {
+        "endpoint_configurations": None,
+        "endpoint_group_region": "us-west-2",
+        "health_check_interval_seconds": None,
+        "health_check_path": None,
+        "health_check_port": None,
+        "health_check_protocol": None,
+        "port_overrides": None,
+        "threshold_count": None,
+        "traffic_dial_percentage": None,
+    }
+    desired.update(settings)
+    return desired
+
+
+def accelerator_params(**overrides):
+    params = {
+        "arn": None,
+        "enabled": None,
+        "idempotency_token": None,
+        "ip_address_type": None,
+        "ip_addresses": None,
+        "listeners": None,
+        "name": "example",
+        "purge_endpoint_groups": True,
+        "purge_listeners": True,
+        "purge_tags": True,
+        "state": "present",
+        "tags": None,
+        "wait": False,
+    }
+    params.update(overrides)
+    return params
+
+
+def deployed_accelerator(**overrides):
+    accelerator = {
+        "AcceleratorArn": "arn:accelerator",
+        "Enabled": True,
+        "IpAddressType": "IPV4",
+        "Name": "example",
+        "Status": "DEPLOYED",
+    }
+    accelerator.update(overrides)
+    return accelerator
+
+
+def override_listener(protocol, ports, groups=None):
+    """A listener entry; groups maps an endpoint group region to its (listener_port, endpoint_port) overrides."""
+    endpoint_groups = None
+    if groups is not None:
+        endpoint_groups = [
+            unset_endpoint_group(
+                endpoint_group_region=region,
+                port_overrides=[
+                    {"endpoint_port": endpoint_port, "listener_port": listener_port}
+                    for listener_port, endpoint_port in overrides
+                ],
+            )
+            for region, overrides in groups.items()
+        ]
+
+    return {
+        "client_affinity": None,
+        "endpoint_groups": endpoint_groups,
+        "port_ranges": [{"from_port": from_port, "to_port": to_port} for from_port, to_port in ports],
+        "protocol": protocol,
+    }
+
+
+def port_override_listener_groups(overrides_by_listener):
+    """List one us-east-1 endpoint group per listener ARN with the given port override endpoint ports."""
+    return {
+        arn: [
+            {
+                "endpoint_descriptions": [],
+                "endpoint_group_arn": f"{arn}/group",
+                "endpoint_group_region": "us-east-1",
+                "port_overrides": [{"endpoint_port": port, "listener_port": listener_port} for port in ports],
+            }
+        ]
+        for arn, (listener_port, ports) in overrides_by_listener.items()
+    }
+
+
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_listener_consolidation_releases_conflicting_ports_first(check_mode):
     current = [review_listener("arn:a", 80, 80), review_listener("arn:b", 81, 81), review_listener("arn:c", 90, 90)]
@@ -385,24 +489,16 @@ def test_listeners_keep_the_listed_port_range_order():
 def test_main_defers_sdk_validation_until_an_api_is_needed():
     endpoint_group = unset_endpoint_group(endpoint_group_region="us-east-1")
     module = Mock(
-        params={
-            "arn": None,
-            "idempotency_token": None,
-            "ip_addresses": None,
-            "listeners": [
+        params=accelerator_params(
+            listeners=[
                 {
                     "endpoint_groups": [endpoint_group],
                     "port_ranges": [{"from_port": 443, "to_port": 443}],
                     "protocol": "TCP",
                 }
             ],
-            "name": "example",
-            "purge_endpoint_groups": True,
-            "purge_listeners": True,
-            "purge_tags": True,
-            "state": "present",
-            "tags": {},
-        },
+            tags={},
+        ),
         client=Mock(return_value=Mock()),
     )
     require_client_methods = Mock()
@@ -443,26 +539,8 @@ def test_sdk_validation_checks_endpoint_configuration_parameters():
 
 
 def test_empty_ip_addresses_leave_assigned_addresses_unchanged():
-    module = FakeModule(
-        {
-            "enabled": True,
-            "ip_address_type": "IPV4",
-            "ip_addresses": [],
-            "listeners": None,
-            "name": "example",
-            "purge_tags": True,
-            "tags": None,
-            "wait": False,
-        },
-        check_mode=True,
-    )
-    current = {
-        "AcceleratorArn": "arn:example",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "IpSets": [{"IpAddresses": ["203.0.113.1"]}],
-        "Name": "example",
-    }
+    module = FakeModule(accelerator_params(enabled=True, ip_address_type="IPV4", ip_addresses=[]), check_mode=True)
+    current = deployed_accelerator(AcceleratorArn="arn:example", IpSets=[{"IpAddresses": ["203.0.113.1"]}])
     with (
         patch.object(plugin, "get_accelerator", return_value=current),
         pytest.raises(ModuleExit) as raised,
@@ -474,17 +552,7 @@ def test_empty_ip_addresses_leave_assigned_addresses_unchanged():
 
 
 def test_missing_explicit_arn_is_not_replaced_with_an_unselectable_resource():
-    module = FakeModule(
-        {
-            "arn": "arn:missing",
-            "enabled": True,
-            "ip_address_type": "IPV4",
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-        }
-    )
+    module = FakeModule(accelerator_params(arn="arn:missing", enabled=True, ip_address_type="IPV4"))
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
         pytest.raises(ModuleFail) as raised,
@@ -496,25 +564,8 @@ def test_missing_explicit_arn_is_not_replaced_with_an_unselectable_resource():
 
 def test_update_waits_for_deployment_and_rechecks_desired_state():
     client = Mock()
-    module = FakeModule(
-        {
-            "enabled": True,
-            "ip_address_type": "IPV4",
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "purge_tags": True,
-            "tags": None,
-            "wait": False,
-        }
-    )
-    transitioning = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": False,
-        "IpAddressType": "IPV4",
-        "Name": "example",
-        "Status": "IN_PROGRESS",
-    }
+    module = FakeModule(accelerator_params(enabled=True, ip_address_type="IPV4"))
+    transitioning = deployed_accelerator(Enabled=False, Status="IN_PROGRESS")
     deployed = dict(transitioning, Enabled=True, Status="DEPLOYED")
     with (
         patch.object(plugin, "get_accelerator", side_effect=[transitioning, deployed]),
@@ -578,22 +629,6 @@ def unset_listener(**settings):
         "endpoint_groups": None,
         "port_ranges": [{"from_port": 443, "to_port": 443}],
         "protocol": "TCP",
-    }
-    desired.update(settings)
-    return desired
-
-
-def unset_endpoint_group(**settings):
-    desired = {
-        "endpoint_configurations": None,
-        "endpoint_group_region": "us-west-2",
-        "health_check_interval_seconds": None,
-        "health_check_path": None,
-        "health_check_port": None,
-        "health_check_protocol": None,
-        "port_overrides": None,
-        "threshold_count": None,
-        "traffic_dial_percentage": None,
     }
     desired.update(settings)
     return desired
@@ -1605,29 +1640,6 @@ def test_port_override_within_any_listener_port_range_is_accepted(listener_port)
         plugin.main()
 
     ensure_present.assert_called_once()
-
-
-def override_listener(protocol, ports, groups=None):
-    """A listener entry; groups maps an endpoint group region to its (listener_port, endpoint_port) overrides."""
-    endpoint_groups = None
-    if groups is not None:
-        endpoint_groups = [
-            unset_endpoint_group(
-                endpoint_group_region=region,
-                port_overrides=[
-                    {"endpoint_port": endpoint_port, "listener_port": listener_port}
-                    for listener_port, endpoint_port in overrides
-                ],
-            )
-            for region, overrides in groups.items()
-        ]
-
-    return {
-        "client_affinity": None,
-        "endpoint_groups": endpoint_groups,
-        "port_ranges": [{"from_port": from_port, "to_port": to_port} for from_port, to_port in ports],
-        "protocol": protocol,
-    }
 
 
 # The live probe's listeners: TCP 80, TCP 8080, TCP 81-82 and UDP 5353.
@@ -2722,28 +2734,11 @@ def test_listener_creation_waits_before_endpoint_groups():
 
 def test_accelerator_creation_waits_before_listeners():
     client = Mock()
-    client.create_accelerator.return_value = {
-        "Accelerator": {
-            "AcceleratorArn": "arn:accelerator",
-            "Enabled": True,
-            "IpAddressType": "IPV4",
-            "Name": "example",
-        }
-    }
+    client.create_accelerator.return_value = {"Accelerator": deployed_accelerator()}
     module = FakeModule(
-        {
-            "arn": None,
-            "enabled": True,
-            "idempotency_token": None,
-            "ip_addresses": None,
-            "ip_address_type": "IPV4",
-            "listeners": [{"client_affinity": None, "endpoint_groups": None}],
-            "name": "example",
-            "purge_listeners": True,
-            "purge_tags": True,
-            "tags": None,
-            "wait": False,
-        }
+        accelerator_params(
+            enabled=True, ip_address_type="IPV4", listeners=[{"client_affinity": None, "endpoint_groups": None}]
+        )
     )
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
@@ -2776,22 +2771,16 @@ def test_accelerator_creation_waits_before_listeners():
     }
 
 
-def created_listener_response(**request):
-    return {
-        "Listener": {
-            "ClientAffinity": "NONE",
-            "ListenerArn": "arn:listener",
-            "PortRanges": request["PortRanges"],
-            "Protocol": request["Protocol"],
-        }
-    }
-
-
 def test_listener_create_retries_reuse_the_token():
     raw_client = Mock()
     raw_client.create_listener.side_effect = [
         plugin.ClientError({"Error": {"Code": "Throttling", "Message": "slow down"}}, "CreateListener"),
-        created_listener_response(PortRanges=[{"FromPort": 443, "ToPort": 443}], Protocol="TCP"),
+        updated_listener_response(
+            ClientAffinity="NONE",
+            ListenerArn="arn:listener",
+            PortRanges=[{"FromPort": 443, "ToPort": 443}],
+            Protocol="TCP",
+        ),
     ]
     client = RetryingBotoClientWrapper(raw_client, plugin.AWSRetry.jittered_backoff(delay=0))
     module = FakeModule({"listeners": [review_desired(443, 443)], "purge_listeners": True})
@@ -2932,27 +2921,8 @@ def test_endpoint_group_creates_with_identical_inputs_use_unique_tokens():
 
 def test_accelerator_creates_with_identical_inputs_use_unique_tokens():
     client = Mock()
-    client.create_accelerator.return_value = {
-        "Accelerator": {
-            "AcceleratorArn": "arn:accelerator",
-            "Enabled": True,
-            "IpAddressType": "IPV4",
-            "Name": "example",
-        }
-    }
-    module = FakeModule(
-        {
-            "arn": None,
-            "enabled": None,
-            "idempotency_token": None,
-            "ip_address_type": None,
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        }
-    )
+    client.create_accelerator.return_value = {"Accelerator": deployed_accelerator()}
+    module = FakeModule(accelerator_params())
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
         patch.object(plugin, "require_client_methods"),
@@ -2968,29 +2938,9 @@ def test_accelerator_creates_with_identical_inputs_use_unique_tokens():
 def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write():
     # Live: CreateAccelerator with a token reused after a rename returns the same ARN with the new name.
     client = Mock()
-    client.create_accelerator.return_value = {
-        "Accelerator": {
-            "AcceleratorArn": "arn:accelerator",
-            "Enabled": True,
-            "IpAddressType": "IPV4",
-            "Name": "renamed",
-            "Status": "DEPLOYED",
-        }
-    }
+    client.create_accelerator.return_value = {"Accelerator": deployed_accelerator(Name="renamed")}
     module = FakeModule(
-        {
-            "arn": None,
-            "enabled": None,
-            "idempotency_token": "fixed-token",
-            "ip_address_type": None,
-            "ip_addresses": None,
-            "listeners": [],
-            "name": "example",
-            "purge_listeners": True,
-            "tags": {"Env": "prod"},
-            "purge_tags": True,
-            "wait": True,
-        }
+        accelerator_params(idempotency_token="fixed-token", listeners=[], tags={"Env": "prod"}, wait=True)
     )
     with (
         patch.object(plugin, "get_accelerator", return_value=None),
@@ -3009,24 +2959,6 @@ def test_create_replaying_a_renamed_accelerator_fails_before_any_other_write():
     )
     assert raised.value.values.get("changed", False) is False
     assert [name for name, _args, _kwargs in client.mock_calls] == ["create_accelerator"]
-
-
-def review_listener(arn, start, end, protocol="TCP", client_affinity="NONE"):
-    return {
-        "listener_arn": arn,
-        "protocol": protocol,
-        "client_affinity": client_affinity,
-        "port_ranges": [{"from_port": start, "to_port": end}],
-    }
-
-
-def review_desired(start, end):
-    return {
-        "protocol": "TCP",
-        "client_affinity": "NONE",
-        "endpoint_groups": None,
-        "port_ranges": [{"from_port": start, "to_port": end}],
-    }
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -3114,24 +3046,10 @@ def test_listener_writes_are_checked_for_every_possible_change(listeners, purge_
 @pytest.mark.parametrize("wait, check_mode", [(True, False), (False, False), (True, True), (False, True)])
 def test_unchanged_accelerator_waits_for_requested_readiness(wait, check_mode):
     module = FakeModule(
-        {
-            "enabled": True,
-            "ip_address_type": "IPV4",
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": wait,
-        },
+        accelerator_params(enabled=True, ip_address_type="IPV4", wait=wait),
         check_mode=check_mode,
     )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "Name": "example",
-        "Status": "IN_PROGRESS",
-    }
+    current = deployed_accelerator(Status="IN_PROGRESS")
     client = Mock()
     with (
         patch.object(plugin, "get_accelerator", side_effect=[current, dict(current, Status="DEPLOYED")]) as read,
@@ -3300,29 +3218,14 @@ def test_listener_update_reports_deploying_only_for_writes_after_the_last_wait(c
 @pytest.mark.parametrize("addresses", [["192.0.2.1"], ["192.0.2.1", "192.0.2.2"], ["192.0.2.1", "192.0.2.1"]])
 def test_requested_addresses_ignore_additional_assigned_addresses(check_mode, family, addresses):
     module = FakeModule(
-        {
-            "enabled": True,
-            "ip_address_type": family,
-            "ip_addresses": addresses,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        },
+        accelerator_params(enabled=True, ip_address_type=family, ip_addresses=addresses),
         check_mode=check_mode,
     )
     ip_sets = [{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}]
     if family == "DUAL_STACK":
         ip_sets.append({"IpFamily": "IPv6", "IpAddresses": ["2001:db8::1", "2001:db8::2"]})
 
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": family,
-        "IpSets": ip_sets,
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    current = deployed_accelerator(IpAddressType=family, IpSets=ip_sets)
     client = Mock()
     client.update_accelerator.return_value = {"Accelerator": current}
     with (
@@ -3345,26 +3248,20 @@ def test_requested_addresses_ignore_additional_assigned_addresses(check_mode, fa
 @pytest.mark.parametrize("addresses", [["192.0.2.3"], ["192.0.2.1", "192.0.2.3"]])
 def test_changed_ip_addresses_fail_before_modifying_an_existing_accelerator(check_mode, status, addresses):
     module = FakeModule(
-        {
-            "enabled": False,
-            "ip_address_type": "IPV4",
-            "ip_addresses": addresses,
-            "listeners": [],
-            "name": "renamed",
-            "purge_tags": True,
-            "tags": {"Environment": "test"},
-            "wait": True,
-        },
+        accelerator_params(
+            enabled=False,
+            ip_address_type="IPV4",
+            ip_addresses=addresses,
+            listeners=[],
+            name="renamed",
+            tags={"Environment": "test"},
+            wait=True,
+        ),
         check_mode=check_mode,
     )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "IpSets": [{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}],
-        "Name": "example",
-        "Status": status,
-    }
+    current = deployed_accelerator(
+        IpSets=[{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}], Status=status
+    )
     client = Mock()
     client.list_tags_for_resource.return_value = {"Tags": []}
     with (
@@ -3391,25 +3288,8 @@ def test_changed_ip_addresses_fail_before_modifying_an_existing_accelerator(chec
 
 
 def test_update_never_sends_ip_addresses():
-    module = FakeModule(
-        {
-            "enabled": False,
-            "ip_address_type": "IPV4",
-            "ip_addresses": ["192.0.2.1"],
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        }
-    )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "IpSets": [{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}],
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    module = FakeModule(accelerator_params(enabled=False, ip_address_type="IPV4", ip_addresses=["192.0.2.1"]))
+    current = deployed_accelerator(IpSets=[{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}])
     client = Mock()
     client.update_accelerator.return_value = {"Accelerator": dict(current, Enabled=False)}
     with (
@@ -3436,27 +3316,10 @@ def test_update_never_sends_ip_addresses():
 
 
 def test_create_sends_ip_addresses():
-    module = FakeModule(
-        {
-            "arn": None,
-            "enabled": None,
-            "idempotency_token": "token",
-            "ip_address_type": None,
-            "ip_addresses": ["192.0.2.1"],
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        }
+    module = FakeModule(accelerator_params(idempotency_token="token", ip_addresses=["192.0.2.1"]))
+    created = deployed_accelerator(
+        IpSets=[{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "198.51.100.1"]}], Status="IN_PROGRESS"
     )
-    created = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "IpSets": [{"IpFamily": "IPv4", "IpAddresses": ["192.0.2.1", "198.51.100.1"]}],
-        "Name": "example",
-        "Status": "IN_PROGRESS",
-    }
     client = Mock()
     client.create_accelerator.return_value = {"Accelerator": created}
     with (
@@ -3495,25 +3358,9 @@ def test_check_mode_enabled_change_preserves_matching_ip_sets(family, addresses)
     if family == "DUAL_STACK":
         ip_sets.append({"IpFamily": "IPv6", "IpAddresses": ["2001:db8::1", "2001:db8::2"]})
 
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": family,
-        "IpSets": ip_sets,
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    current = deployed_accelerator(IpAddressType=family, IpSets=ip_sets)
     module = FakeModule(
-        {
-            "enabled": False,
-            "ip_address_type": family,
-            "ip_addresses": addresses,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        },
-        check_mode=True,
+        accelerator_params(enabled=False, ip_address_type=family, ip_addresses=addresses), check_mode=True
     )
     client = Mock()
     with (
@@ -3604,25 +3451,8 @@ def test_matching_cross_account_endpoint_is_unchanged(check_mode):
 
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_omitted_settings_leave_an_existing_accelerator_unchanged(check_mode):
-    module = FakeModule(
-        {
-            "enabled": None,
-            "ip_address_type": None,
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        },
-        check_mode=check_mode,
-    )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": False,
-        "IpAddressType": "DUAL_STACK",
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    module = FakeModule(accelerator_params(), check_mode=check_mode)
+    current = deployed_accelerator(Enabled=False, IpAddressType="DUAL_STACK")
     client = Mock()
     with (
         patch.object(plugin, "get_accelerator", return_value=current),
@@ -3637,24 +3467,8 @@ def test_omitted_settings_leave_an_existing_accelerator_unchanged(check_mode):
 
 
 def test_supplied_setting_updates_only_that_setting():
-    module = FakeModule(
-        {
-            "enabled": True,
-            "ip_address_type": None,
-            "ip_addresses": None,
-            "listeners": None,
-            "name": "example",
-            "tags": None,
-            "wait": False,
-        }
-    )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": False,
-        "IpAddressType": "DUAL_STACK",
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    module = FakeModule(accelerator_params(enabled=True))
+    current = deployed_accelerator(Enabled=False, IpAddressType="DUAL_STACK")
     client = Mock()
     client.update_accelerator.return_value = {"Accelerator": dict(current, Enabled=True)}
     with (
@@ -3782,29 +3596,9 @@ def test_listener_deletion_failure_after_endpoint_group_deletion_reports_changed
 
 def test_deployment_wait_failure_after_create_reports_changed():
     client = Mock()
-    client.create_accelerator.return_value = {
-        "Accelerator": {
-            "AcceleratorArn": "arn:accelerator",
-            "Enabled": True,
-            "IpAddressType": "IPV4",
-            "Name": "example",
-        }
-    }
+    client.create_accelerator.return_value = {"Accelerator": deployed_accelerator()}
     module = FakeModule(
-        {
-            "arn": None,
-            "enabled": True,
-            "idempotency_token": None,
-            "ip_addresses": None,
-            "ip_address_type": "IPV4",
-            "listeners": None,
-            "name": "example",
-            "purge_tags": True,
-            "tags": None,
-            "wait": True,
-            "wait_delay": 1,
-            "wait_timeout": 1,
-        }
+        accelerator_params(enabled=True, ip_address_type="IPV4", wait=True, wait_delay=1, wait_timeout=1)
     )
     waiter = Mock()
     waiter.wait.side_effect = WaiterError("accelerator_deployed", "timeout", {})
@@ -3817,38 +3611,6 @@ def test_deployment_wait_failure_after_create_reports_changed():
         plugin.ensure_present(client, module)
 
     assert raised.value.values["changed"] is True
-
-
-def accelerator_params(**overrides):
-    params = {
-        "arn": None,
-        "enabled": None,
-        "idempotency_token": None,
-        "ip_address_type": None,
-        "ip_addresses": None,
-        "listeners": None,
-        "name": "example",
-        "purge_endpoint_groups": True,
-        "purge_listeners": True,
-        "purge_tags": True,
-        "state": "present",
-        "tags": None,
-        "wait": False,
-    }
-    params.update(overrides)
-    return params
-
-
-def deployed_accelerator(**overrides):
-    accelerator = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
-    accelerator.update(overrides)
-    return accelerator
 
 
 @pytest.mark.parametrize("listeners_changed", [True, False])
@@ -3886,27 +3648,12 @@ def test_endpoint_group_listing_failure_reports_earlier_changes(mutated):
 
 def tag_limit_case(check_mode, current_tags, tags):
     module = FakeModule(
-        {
-            "enabled": False,
-            "ip_address_type": "IPV4",
-            "ip_addresses": None,
-            "listeners": [],
-            "name": "renamed",
-            "purge_listeners": True,
-            "purge_tags": False,
-            "tags": tags,
-            "wait": False,
-        },
+        accelerator_params(
+            enabled=False, ip_address_type="IPV4", listeners=[], name="renamed", purge_tags=False, tags=tags
+        ),
         check_mode=check_mode,
     )
-    current = {
-        "AcceleratorArn": "arn:accelerator",
-        "Enabled": True,
-        "IpAddressType": "IPV4",
-        "IpSets": [{"IpAddressFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}],
-        "Name": "example",
-        "Status": "DEPLOYED",
-    }
+    current = deployed_accelerator(IpSets=[{"IpAddressFamily": "IPv4", "IpAddresses": ["192.0.2.1", "192.0.2.2"]}])
     client = Mock()
     client.list_tags_for_resource.return_value = {
         "Tags": [{"Key": key, "Value": value} for key, value in current_tags.items()]
@@ -4063,14 +3810,7 @@ def test_an_exhausted_wait_timeout_budget_fails_with_the_timeout_message():
 
 ALB_ARN = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/app/example/0123456789abcdef"
 NLB_ARN = "arn:aws:elasticloadbalancing:us-west-2:123456789012:loadbalancer/net/example/0123456789abcdef"
-DUAL_STACK_ACCELERATOR = {
-    "AcceleratorArn": "arn:example",
-    "Enabled": True,
-    "IpAddressType": "DUAL_STACK",
-    "IpSets": [],
-    "Name": "example",
-    "Status": "DEPLOYED",
-}
+DUAL_STACK_ACCELERATOR = deployed_accelerator(AcceleratorArn="arn:example", IpAddressType="DUAL_STACK", IpSets=[])
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -4207,21 +3947,6 @@ def test_reserved_tag_key_is_left_to_aws_on_a_new_accelerator():
         plugin.ensure_present(client, module)
 
     assert result.value.values["changed"] is True
-
-
-def port_override_listener_groups(overrides_by_listener):
-    """List one us-east-1 endpoint group per listener ARN with the given port override endpoint ports."""
-    return {
-        arn: [
-            {
-                "endpoint_descriptions": [],
-                "endpoint_group_arn": f"{arn}/group",
-                "endpoint_group_region": "us-east-1",
-                "port_overrides": [{"endpoint_port": port, "listener_port": listener_port} for port in ports],
-            }
-        ]
-        for arn, (listener_port, ports) in overrides_by_listener.items()
-    }
 
 
 def run_port_override_move(module, listener_ports, endpoint_groups):

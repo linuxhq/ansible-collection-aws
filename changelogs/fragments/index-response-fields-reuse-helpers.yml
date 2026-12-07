@@ -1,0 +1,20 @@
+---
+trivial:
+  - ec2_flow_log - index ``ResourceId`` in matched flow logs, which EC2 always returns.
+  - ec2_placement_group_info - index ``PlacementGroups``, which DescribePlacementGroups always returns.
+  - ec2_serial_console - index ``SerialConsoleAccessEnabled``, which GetSerialConsoleAccessStatus always returns.
+  - ec2_transit_gateway_route_table - index ``TransitGatewayId`` in described route tables and ``Type`` and ``State``
+    in routes, which EC2 always returns.
+  - ec2_transit_gateway_route_table_info - index ``State`` in described route tables, which EC2 always returns.
+  - ec2_vpc_prefix_list - index the prefix list ID, state, version, owner, address family, size, and name, which EC2
+    always returns.
+  - ec2_vpc_prefix_list_info - index ``OwnerId``, which EC2 always returns.
+  - eks_cluster - index the module-built logging entries and clarify when the encryption association is sent.
+  - global_accelerator - drop a redundant listener ARN assignment after a listener update.
+  - pinpoint_sms_voice_phone_pool - index ``Pools``, which DescribePools always returns.
+  - pinpoint_sms_voice_phone_number_info, pinpoint_sms_voice_phone_pool_info, pinpoint_sms_voice_sender_id_info -
+    document the ARN of every returned item as always returned.
+  - rds_subnet_group_info - index ``DBSubnetGroups``, which DescribeDBSubnetGroups always returns.
+  - route53_resolver_rule_associate - compare only the name of the association found by its rule and VPC.
+  - ssm_send_command - build the command failure result in one helper.
+  - Merge overlapping unit tests and share duplicated test helpers.

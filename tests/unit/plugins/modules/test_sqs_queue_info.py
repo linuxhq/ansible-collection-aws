@@ -121,15 +121,6 @@ def test_another_accounts_queue_is_returned_without_tags():
     assert services == ["sqs", "sts"]
 
 
-def test_callers_own_account_as_queue_owner_reads_tags():
-    queue, sqs, sts, services = run_named_queue(CALLER_ACCOUNT)
-
-    assert queue["tags"] == {"Name": "main"}
-    sqs.list_queue_tags.assert_called_once_with(QueueUrl=queue["queue_url"], aws_retry=True)
-    sts.get_caller_identity.assert_called_once_with(aws_retry=True)
-    assert services == ["sqs", "sts"]
-
-
 def test_queue_without_owner_reads_tags_without_looking_up_the_caller():
     queue, sqs, sts, services = run_named_queue(None)
 
@@ -143,16 +134,18 @@ def test_queue_without_owner_reads_tags_without_looking_up_the_caller():
 @pytest.mark.parametrize(
     "identity",
     [
+        Mock(return_value={"Account": CALLER_ACCOUNT}),
         Mock(side_effect=sdk_error("InvalidClientTokenId", "GetCallerIdentity")),
         Mock(side_effect=EndpointConnectionError(endpoint_url="https://vpce-0123.sqs.us-east-1.vpce.amazonaws.com")),
     ],
+    ids=["own-account", "invalid-token", "endpoint-unreachable"],
 )
-def test_unknown_caller_reads_tags_as_before(identity):
-    queue, sqs, _sts, services = run_named_queue(CALLER_ACCOUNT, identity)
+def test_own_or_unknown_caller_reads_tags(identity):
+    queue, sqs, sts, services = run_named_queue(CALLER_ACCOUNT, identity)
 
     assert queue["tags"] == {"Name": "main"}
     sqs.list_queue_tags.assert_called_once_with(QueueUrl=queue["queue_url"], aws_retry=True)
-    identity.assert_called_once_with(aws_retry=True)
+    sts.get_caller_identity.assert_called_once_with(aws_retry=True)
     assert services == ["sqs", "sts"]
 
 

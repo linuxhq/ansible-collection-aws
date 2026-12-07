@@ -15,22 +15,26 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import Fak
 MISSING = ClientError({"Error": {"Code": "InvalidResourceId", "Message": "gone"}}, "ListTagsForResource")
 
 
-def test_association_overview_preserves_status_names():
-    overview = {"AssociationStatusAggregatedCount": {"InProgress": 1}, "DetailedStatus": "Success"}
-
-    assert association_overview(overview) == {
-        "association_status_aggregated_count": {"InProgress": 1},
-        "detailed_status": "Success",
-    }
-
-
-def test_association_overview_preserves_status_names_under_another_key():
-    overview = {"InstanceAssociationStatusAggregatedCount": {"Success": 2}, "DetailedStatus": "Success"}
-
-    assert association_overview(overview, "InstanceAssociationStatusAggregatedCount") == {
-        "instance_association_status_aggregated_count": {"Success": 2},
-        "detailed_status": "Success",
-    }
+@pytest.mark.parametrize(
+    ("overview", "count_key", "expected"),
+    [
+        (
+            {"AssociationStatusAggregatedCount": {"InProgress": 1}, "DetailedStatus": "Success"},
+            None,
+            {"association_status_aggregated_count": {"InProgress": 1}, "detailed_status": "Success"},
+        ),
+        (
+            {"InstanceAssociationStatusAggregatedCount": {"Success": 2}, "DetailedStatus": "Success"},
+            "InstanceAssociationStatusAggregatedCount",
+            {"instance_association_status_aggregated_count": {"Success": 2}, "detailed_status": "Success"},
+        ),
+    ],
+    ids=["default-key", "instance-association"],
+)
+def test_association_overview_preserves_status_names(overview, count_key, expected):
+    # None exercises the default count key.
+    result = association_overview(overview) if count_key is None else association_overview(overview, count_key)
+    assert result == expected
 
 
 def test_list_ssm_tags_returns_the_tag_list():

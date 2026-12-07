@@ -547,7 +547,7 @@ def ensure_present(client, module, owner_id, deadline=None):
             wait_for_prefix_list_state(
                 client,
                 module,
-                current.get("PrefixListId"),
+                current["PrefixListId"],
                 "managed_prefix_list_deleted",
                 deadline=deadline,
             )
@@ -565,7 +565,7 @@ def ensure_present(client, module, owner_id, deadline=None):
 
     changed = current is None
 
-    max_entries = module.params.get("max_entries")
+    max_entries = module.params["max_entries"]
     if max_entries is None:
         max_entries = len(desired_entries)
         if current is not None:
@@ -623,10 +623,10 @@ def ensure_present(client, module, owner_id, deadline=None):
 
         changed = bool(entries_changed or resource_changed or tags_to_set or tag_keys_to_unset)
 
-        if (changed or wait) and current.get("State") in IN_PROGRESS_STATES:
+        if (changed or wait) and current["State"] in IN_PROGRESS_STATES:
             # EC2 reports the entries and size from before an in-flight change until it completes. Waiting only
             # reads the prefix list, so check mode compares the same settled prefix list as a real run.
-            wait_for_ready_state(client, module, current.get("PrefixListId"), deadline=deadline)
+            wait_for_ready_state(client, module, current["PrefixListId"], deadline=deadline)
             return ensure_present(client, module, owner_id, deadline=deadline)
 
         if changed and not module.check_mode:
@@ -722,10 +722,10 @@ def get_current(client, module, owner_id, changed=False):
         return None, None
 
     # ensure_present waits out a deleting list and fails on a list that failed to create, so neither needs entries.
-    if prefix_list.get("State") in ("create-failed", "delete-in-progress"):
+    if prefix_list["State"] in ("create-failed", "delete-in-progress"):
         return prefix_list, None
 
-    prefix_list_id = prefix_list.get("PrefixListId")
+    prefix_list_id = prefix_list["PrefixListId"]
 
     require_client_methods(
         module,
@@ -811,10 +811,10 @@ def describe_prefix_list(client, module, prefix_list_id, changed=False):
 def modify_prefix_list(client, module, current, changed=False, **kwargs):
     """Modify the prefix list; changed reports earlier modifications, for failure results."""
     request = {
-        "prefix_list_id": current.get("PrefixListId"),
+        "prefix_list_id": current["PrefixListId"],
     }
     if "add_entries" in kwargs or "remove_entries" in kwargs:
-        request["current_version"] = current.get("Version")
+        request["current_version"] = current["Version"]
 
     request.update(kwargs)
     request = scrub_none_parameters(snake_dict_to_camel_dict(request, capitalize_first=True))
@@ -904,7 +904,7 @@ def get_customer_managed_prefix_list_by_name(client, module, owner_id, changed=F
     matches = []
     for prefix_list in prefix_lists:
         # Skip AWS-managed lists and lists shared from other accounts, which cannot be modified.
-        if prefix_list["OwnerId"] != owner_id or prefix_list.get("State") == "delete-complete":
+        if prefix_list["OwnerId"] != owner_id or prefix_list["State"] == "delete-complete":
             continue
 
         # The filter value is escaped; still keep only the exact name.
@@ -912,7 +912,7 @@ def get_customer_managed_prefix_list_by_name(client, module, owner_id, changed=F
             matches.append(prefix_list)
 
     if len(matches) > 1:
-        prefix_list_ids = [prefix_list.get("PrefixListId") for prefix_list in matches]
+        prefix_list_ids = [prefix_list["PrefixListId"] for prefix_list in matches]
 
         module.fail_json(
             changed=changed,
@@ -925,9 +925,9 @@ def get_customer_managed_prefix_list_by_name(client, module, owner_id, changed=F
 
 def comparable_prefix_list(prefix_list):
     return {
-        "address_family": prefix_list.get("AddressFamily"),
-        "max_entries": prefix_list.get("MaxEntries"),
-        "prefix_list_name": prefix_list.get("PrefixListName"),
+        "address_family": prefix_list["AddressFamily"],
+        "max_entries": prefix_list["MaxEntries"],
+        "prefix_list_name": prefix_list["PrefixListName"],
     }
 
 
@@ -992,7 +992,7 @@ def main():
         if entries is None:
             module.fail_json(msg="state is present but all of the following are missing: entries")
 
-        max_entries = module.params.get("max_entries")
+        max_entries = module.params["max_entries"]
         # EC2 rejects a zero size only in the resize, after the entries of an existing prefix list are written.
         if max_entries is not None and max_entries < 1:
             module.fail_json(msg="max_entries must be at least 1")

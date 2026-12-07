@@ -1248,6 +1248,15 @@ def test_changes_aws_does_not_support_fail_before_modifying(overrides, current_o
 
 
 @pytest.mark.parametrize(
+    "ip_addresses",
+    [
+        [{"ip": "192.0.2.1", "subnet_id": "subnet-1"}, {"ip": "192.0.2.2", "subnet_id": "subnet-2"}],
+        # Subnet-only addresses match the assigned addresses in those subnets.
+        [{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}],
+    ],
+    ids=["explicit-addresses", "subnet-only"],
+)
+@pytest.mark.parametrize(
     "current_protocols, requested_protocols, expected_protocols",
     [
         (["Do53"], ["Do53", "DoH"], ["Do53", "DoH"]),
@@ -1255,7 +1264,9 @@ def test_changes_aws_does_not_support_fail_before_modifying(overrides, current_o
         (["DoH"], ["Do53"], ["Do53"]),
     ],
 )
-def test_inbound_endpoint_protocols_are_updated(current_protocols, requested_protocols, expected_protocols):
+def test_inbound_endpoint_protocols_are_updated(
+    current_protocols, requested_protocols, expected_protocols, ip_addresses
+):
     client = Mock()
     updated = existing_endpoint(Direction="INBOUND", Protocols=expected_protocols)
     client.update_resolver_endpoint.return_value = {"ResolverEndpoint": updated}
@@ -1270,7 +1281,10 @@ def test_inbound_endpoint_protocols_are_updated(current_protocols, requested_pro
         patch.object(plugin, "wait_for_resolver_endpoint_status") as wait,
         pytest.raises(ModuleExit) as raised,
     ):
-        plugin.ensure_present(client, FakeModule(endpoint_params(direction="INBOUND", protocols=requested_protocols)))
+        plugin.ensure_present(
+            client,
+            FakeModule(endpoint_params(direction="INBOUND", ip_addresses=ip_addresses, protocols=requested_protocols)),
+        )
 
     assert raised.value.values["changed"]
     assert raised.value.values["resolver_endpoint"]["protocols"] == expected_protocols
@@ -1279,26 +1293,6 @@ def test_inbound_endpoint_protocols_are_updated(current_protocols, requested_pro
         Protocols=expected_protocols,
         aws_retry=True,
     )
-    wait.assert_not_called()
-
-
-def test_no_wait_update_with_matching_subnet_only_addresses_does_not_wait():
-    client = Mock()
-    client.update_resolver_endpoint.return_value = {"ResolverEndpoint": existing_endpoint(Protocols=["DoH"])}
-    params = endpoint_params(
-        ip_addresses=[{"subnet_id": "subnet-1"}, {"subnet_id": "subnet-2"}],
-        protocols=["DoH"],
-    )
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=existing_endpoint()),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status") as wait,
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, FakeModule(params))
-
-    assert raised.value.values["changed"]
     wait.assert_not_called()
     client.associate_resolver_endpoint_ip_address.assert_not_called()
     client.disassociate_resolver_endpoint_ip_address.assert_not_called()

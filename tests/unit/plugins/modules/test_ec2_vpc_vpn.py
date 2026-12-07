@@ -1222,24 +1222,20 @@ def test_existing_ipv6_connection_without_a_gateway_is_managed(params, connectio
         )
 
 
-@pytest.mark.parametrize("existing", [True, False])
-def test_ipv4_tunnel_cidr_is_valid_on_ipv6_connection(params, connection, existing):
+def test_ipv4_tunnel_cidr_is_valid_on_ipv6_connection(params, connection):
     # Live: EC2 accepts and stores an IPv4 inside CIDR on an IPv6 connection, on create and on modify.
     params.update(
         customer_gateway_id="cgw-123",
         transit_gateway_id="tgw-123",
         tunnel_options=[{"tunnel_inside_cidr": "169.254.10.0/30"}],
     )
-    if existing:
-        connection.pop("VpnGatewayId")
-        connection["TransitGatewayId"] = "tgw-123"
-        connection["Options"]["TunnelInsideIpVersion"] = "ipv6"
-    else:
-        params["tunnel_inside_ip_version"] = "ipv6"
+    connection.pop("VpnGatewayId")
+    connection["TransitGatewayId"] = "tgw-123"
+    connection["Options"]["TunnelInsideIpVersion"] = "ipv6"
 
     module = FakeModule(params)
     plugin.validate_inputs(module)
-    plugin.validate_configuration(module, connection if existing else None)
+    plugin.validate_configuration(module, connection)
 
 
 def test_ipv4_tunnel_cidrs_are_sent_when_creating_ipv6_connection(params, connection):

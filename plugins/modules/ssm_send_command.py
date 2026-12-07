@@ -525,6 +525,18 @@ def normalize_invocations(invocations):
     return boto3_resource_list_to_ansible_dict(invocations, transform_tags=False, force_tags=False)
 
 
+def fail_command(module, msg, command_id, command, invocations):
+    """Fail the submitted command with the command and invocation state it reached."""
+    module.fail_json(
+        changed=True,
+        msg=msg,
+        command=normalize_command(command),
+        command_id=command_id,
+        command_invocations=normalize_invocations(invocations),
+        status=command["Status"],
+    )
+
+
 def main():
     argument_spec = {
         "comment": {"type": "str"},
@@ -640,13 +652,12 @@ def main():
                     break
 
                 if command_status not in SUCCESS_STATUSES:
-                    module.fail_json(
-                        changed=True,
-                        msg=f"AWS Systems Manager command {command_id} did not complete successfully",
-                        command=normalize_command(command),
-                        command_id=command_id,
-                        command_invocations=normalize_invocations(invocations),
-                        status=command_status,
+                    fail_command(
+                        module,
+                        f"AWS Systems Manager command {command_id} did not complete successfully",
+                        command_id,
+                        command,
+                        invocations,
                     )
 
             # The command and invocation APIs can become consistent at different times.
@@ -663,24 +674,22 @@ def main():
                 ):
                     break
 
-                module.fail_json(
-                    changed=True,
-                    msg=f"AWS Systems Manager command {command_id} did not complete successfully",
-                    command=normalize_command(command),
-                    command_id=command_id,
-                    command_invocations=normalize_invocations(invocations),
-                    status=command_status,
+                fail_command(
+                    module,
+                    f"AWS Systems Manager command {command_id} did not complete successfully",
+                    command_id,
+                    command,
+                    invocations,
                 )
 
             sleep_until_next_poll(module, deadline)
         else:
-            module.fail_json(
-                changed=True,
-                msg=f"Timed out waiting for AWS Systems Manager command {command_id}",
-                command=normalize_command(command),
-                command_id=command_id,
-                command_invocations=normalize_invocations(invocations),
-                status=command_status,
+            fail_command(
+                module,
+                f"Timed out waiting for AWS Systems Manager command {command_id}",
+                command_id,
+                command,
+                invocations,
             )
 
         result["command"] = normalize_command(command)

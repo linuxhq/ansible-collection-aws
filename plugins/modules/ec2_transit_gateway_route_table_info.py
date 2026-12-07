@@ -245,7 +245,7 @@ def main():
             )
         )
 
-    if any(route_table.get("State") == "available" for route_table in route_tables):
+    if any(route_table["State"] == "available" for route_table in route_tables):
         require_client_methods(
             module,
             client,
@@ -265,7 +265,7 @@ def main():
         route_table = dict(route_table)
         route_table["Routes"] = []
 
-        if route_table.get("State") == "available":
+        if route_table["State"] == "available":
             transit_gateway_route_table_id = route_table["TransitGatewayRouteTableId"]
 
             try:

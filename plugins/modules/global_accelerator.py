@@ -1995,7 +1995,6 @@ def ensure_listeners(client, module, accelerator_arn, mutated=False, deadline=No
         mutated = True
         listener = response["Listener"]
         result["client_affinity"] = listener["ClientAffinity"]
-        result["listener_arn"] = listener["ListenerArn"]
 
         if any(other is not desired and listeners_overlap(current, other) for other in desired_changes):
             wait_for_accelerator(

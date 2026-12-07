@@ -433,6 +433,7 @@ def test_changed_static_route_is_replaced_in_place():
     )
     route_table = {
         "State": "available",
+        "TransitGatewayId": "tgw-1",
         "TransitGatewayRouteTableId": "tgw-rtb-1",
     }
     current_route = dict(
@@ -797,6 +798,7 @@ def test_purge_removes_only_undesired_static_routes():
     )
     route_table = {
         "State": "available",
+        "TransitGatewayId": "tgw-1",
         "TransitGatewayRouteTableId": "tgw-rtb-1",
     }
     with (
@@ -889,7 +891,11 @@ def run_present_transition(case, check_mode):
         },
         check_mode=check_mode,
     )
-    table = {"TransitGatewayRouteTableId": "tgw-rtb-1", "State": "pending" if "table" in case else "available"}
+    table = {
+        "TransitGatewayId": "tgw-1",
+        "TransitGatewayRouteTableId": "tgw-rtb-1",
+        "State": "pending" if "table" in case else "available",
+    }
     route = {
         "Type": "static",
         "State": "deleting" if case == "deleting_route" else "pending",
@@ -961,7 +967,7 @@ def test_check_mode_predicts_routes_on_pending_table_without_searching():
         ),
         check_mode=True,
     )
-    table = {"State": "pending", "TransitGatewayRouteTableId": "tgw-rtb-1"}
+    table = {"State": "pending", "TransitGatewayId": "tgw-1", "TransitGatewayRouteTableId": "tgw-rtb-1"}
     client = Mock()
     client.search_transit_gateway_routes.side_effect = AssertionError("Unexpected route search")
     with (
@@ -1012,7 +1018,7 @@ def test_check_mode_searches_routes_on_available_table():
         ),
         check_mode=True,
     )
-    table = {"State": "available", "TransitGatewayRouteTableId": "tgw-rtb-1"}
+    table = {"State": "available", "TransitGatewayId": "tgw-1", "TransitGatewayRouteTableId": "tgw-rtb-1"}
     client = Mock()
     with (
         patch.object(plugin, "find_route_table", return_value=table),
@@ -1765,7 +1771,7 @@ def test_route_waits_share_one_wait_timeout_budget():
     module = FakeModule(
         dict(present_params(purge_routes=False, routes=routes, wait=True), wait_delay=1, wait_timeout=10)
     )
-    table = {"State": "available", "TransitGatewayRouteTableId": "tgw-rtb-1"}
+    table = {"State": "available", "TransitGatewayId": "tgw-1", "TransitGatewayRouteTableId": "tgw-rtb-1"}
     with (
         patch.object(plugin, "find_route_table", return_value=table),
         patch.object(plugin, "get_route", side_effect=get_route),

@@ -34,7 +34,7 @@ def eks_params(**overrides):
 
 def test_sdk_validation_starts_with_lookup_only():
     params = eks_params(state="present", tags={}, wait_delay=15, wait_timeout=1200)
-    module = Mock(params=params, client=Mock(return_value=Mock()))
+    module = FakeModule(params, client=Mock())
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
@@ -42,12 +42,7 @@ def test_sdk_validation_starts_with_lookup_only():
     ):
         plugin.main()
 
-    require.assert_called_once_with(
-        module,
-        module.client.return_value,
-        "EKS",
-        {"describe_cluster": ("name",)},
-    )
+    require.assert_called_once_with(module, module.client(), "EKS", {"describe_cluster": ("name",)})
 
 
 def test_sdk_validation_checks_nested_vpc_parameters():

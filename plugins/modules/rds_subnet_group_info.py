@@ -181,7 +181,7 @@ def main():
     except (BotoCoreError, ClientError) as e:
         module.fail_json_aws(e, msg="Unable to describe AWS RDS DB subnet groups")
 
-    subnet_groups = response.get("DBSubnetGroups", [])
+    subnet_groups = response["DBSubnetGroups"]
 
     if subnet_groups:
         require_client_methods(module, client, "RDS", {"list_tags_for_resource": ("ResourceName",)})

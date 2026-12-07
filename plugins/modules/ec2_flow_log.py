@@ -560,7 +560,7 @@ def matching_flow_logs(module, flow_logs, desired):
         normalized["name"] = boto3_tag_list_to_ansible_dict(flow_log.get("Tags", [])).get("Name")
         comparable = {key: normalized.get(key) for key in desired}
         if "destination_options" in desired:
-            current_destination_options = normalized.get("destination_options") or {}
+            current_destination_options = normalized.get("destination_options", {})
             comparable["destination_options"] = {
                 option_key: current_destination_options.get(option_key) for option_key in desired["destination_options"]
             }
@@ -654,7 +654,7 @@ def verified_replacement(module, flow_logs, current, superseded_flow_log_ids, ch
     changed reports whether resources were already modified, for failure results.
     """
     superseded_resource_ids = {
-        flow_log.get("ResourceId") for flow_log in flow_logs if flow_log["FlowLogId"] in superseded_flow_log_ids
+        flow_log["ResourceId"] for flow_log in flow_logs if flow_log["FlowLogId"] in superseded_flow_log_ids
     }
     replacements = [flow_log for flow_log in current if flow_log.get("ResourceId") in superseded_resource_ids]
     failed = sorted(
@@ -750,7 +750,7 @@ def ensure_present(client, module):
     flow_logs = get_flow_logs(client, module)
     current = matching_flow_logs(module, flow_logs, desired)
     for resource_id in resource_ids:
-        count = sum(flow_log.get("ResourceId") == resource_id for flow_log in current)
+        count = sum(flow_log["ResourceId"] == resource_id for flow_log in current)
         if count > 1:
             module.fail_json(
                 msg=(
@@ -771,7 +771,7 @@ def ensure_present(client, module):
     )
     superseded_flow_log_ids = [flow_log["FlowLogId"] for flow_log in superseded_flow_logs]
 
-    matched_resource_ids = {flow_log.get("ResourceId") for flow_log in current}
+    matched_resource_ids = {flow_log["ResourceId"] for flow_log in current}
     missing_resource_ids = [resource_id for resource_id in resource_ids if resource_id not in matched_resource_ids]
     # name is sent as the Name tag, not as a flow log setting.
     create_settings = {key: value for key, value in desired.items() if key != "name"}
@@ -784,7 +784,7 @@ def ensure_present(client, module):
         replaced = {}
         created_settings[resource_id] = dict(create_settings)
         for flow_log in superseded_flow_logs:
-            if flow_log.get("ResourceId") == resource_id:
+            if flow_log["ResourceId"] == resource_id:
                 replaced = flow_log
                 replaced_tags.update(boto3_tag_list_to_ansible_dict(flow_log["Tags"]))
                 # It also keeps the settings the task omits; as with tags, the last replaced flow log wins.
@@ -1019,7 +1019,7 @@ def ensure_present(client, module):
     flow_log_ids = [flow_log["FlowLogId"] for flow_log in current if flow_log.get("FlowLogId")]
     result_flow_logs = boto3_resource_list_to_ansible_dict(current, transform_tags=True, force_tags=False)
     for flow_log in result_flow_logs:
-        if "Name" in (flow_log.get("tags") or {}):
+        if "Name" in flow_log.get("tags", {}):
             flow_log["name"] = flow_log["tags"]["Name"]
 
     module.exit_json(
