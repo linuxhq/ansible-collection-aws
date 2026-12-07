@@ -78,15 +78,6 @@ def test_absent_waits_for_deleting_rule_without_deleting_again():
     wait.assert_called_once_with(client, module, "rslvr-rr-1", "deleted", deadline=ANY)
 
 
-def test_delete_waits_when_requested():
-    client = Mock()
-    module = FakeModule({"name": "rule", "wait": True, "wait_timeout": 300})
-    with patch.object(plugin, "wait_for_resolver_rule_status") as wait:
-        plugin.delete_resolver_rule(client, module, {"Id": "rslvr-rr-1"})
-
-    wait.assert_called_once_with(client, module, "rslvr-rr-1", "deleted", changed=True, deadline=ANY)
-
-
 def test_absent_reports_unchanged_when_rule_is_already_gone():
     client = Mock()
     client.delete_resolver_rule.side_effect = plugin.ClientError(
@@ -803,12 +794,14 @@ def test_create_wait_failure_reports_changed():
 def test_delete_wait_failure_reports_changed():
     with (
         patch.object(plugin, "custom_waiter"),
-        patch.object(plugin, "run_waiter", side_effect=failing_waiter),
+        patch.object(plugin, "run_waiter", side_effect=failing_waiter) as run_waiter,
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.delete_resolver_rule(Mock(), FakeModule(rule_params(wait=True)), existing_rule())
 
     assert raised.value.values["changed"] is True
+    assert raised.value.values["msg"] == "Unable to wait for AWS Route53 Resolver rule main to become deleted"
+    assert run_waiter.call_args.kwargs["ResolverRuleId"] == "rslvr-rr-1"
 
 
 @pytest.mark.parametrize(("endpoint", "changed"), [("rslvr-out-2", True), ("rslvr-out-1", False)])

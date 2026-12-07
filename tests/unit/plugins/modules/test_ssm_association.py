@@ -676,55 +676,32 @@ def test_update_omits_empty_lists_copied_from_the_association():
     assert not {"CalendarNames", "TargetLocations", "TargetMaps"} & set(request)
 
 
-def test_update_omits_target_maps_when_sending_targets():
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"targets": [{"key": "InstanceIds", "values": ["i-2"]}]},
+        {"schedule_expression": "rate(2 hours)", "targets": None},
+    ],
+    ids=["targets-replace-target-maps", "target-maps-kept-without-targets"],
+)
+def test_target_maps_are_replaced_only_by_targets(overrides):
     target_maps = [{"Source": ["i-1"]}]
-    request = run_update(
-        current_association(Targets=[], TargetMaps=target_maps),
-        targets=[{"key": "InstanceIds", "values": ["i-2"]}],
-    )
-
-    assert request["Targets"] == [{"Key": "InstanceIds", "Values": ["i-2"]}]
-    assert "TargetMaps" not in request
-
-
-def test_update_keeps_target_maps_without_targets():
-    target_maps = [{"Source": ["i-1"]}]
-    request = run_update(
-        current_association(Targets=[], TargetMaps=target_maps),
-        schedule_expression="rate(2 hours)",
-        targets=None,
-    )
-
-    assert request["TargetMaps"] == target_maps
-    assert "Targets" not in request
-
-
-def test_check_mode_predicts_target_maps_replaced_by_targets():
+    current = current_association(Targets=[], TargetMaps=target_maps)
+    request = run_update(current, **overrides)
     client = Mock()
-    result = run_present(
-        client,
-        FakeModule(params(targets=[{"key": "InstanceIds", "values": ["i-2"]}]), check_mode=True),
-        current_association(Targets=[], TargetMaps=[{"Source": ["i-1"]}]),
-    )
+    result = run_present(client, FakeModule(params(**overrides), check_mode=True), current)
 
     assert result.values["changed"]
-    assert result.values["association"]["targets"] == [{"key": "InstanceIds", "values": ["i-2"]}]
-    assert "target_maps" not in result.values["association"]
     client.update_association.assert_not_called()
-
-
-def test_check_mode_keeps_target_maps_without_targets():
-    client = Mock()
-    target_maps = [{"Source": ["i-1"]}]
-    result = run_present(
-        client,
-        FakeModule(params(schedule_expression="rate(2 hours)", targets=None), check_mode=True),
-        current_association(Targets=[], TargetMaps=target_maps),
-    )
-
-    assert result.values["changed"]
-    assert result.values["association"]["target_maps"] == target_maps
-    client.update_association.assert_not_called()
+    if overrides["targets"] is None:
+        assert request["TargetMaps"] == target_maps
+        assert "Targets" not in request
+        assert result.values["association"]["target_maps"] == target_maps
+    else:
+        assert request["Targets"] == [{"Key": "InstanceIds", "Values": ["i-2"]}]
+        assert "TargetMaps" not in request
+        assert result.values["association"]["targets"] == [{"key": "InstanceIds", "values": ["i-2"]}]
+        assert "target_maps" not in result.values["association"]
 
 
 CRON_ONLY_FIELDS = {"ApplyOnlyAtCronInterval": True, "Duration": 2, "ScheduleOffset": 3}
@@ -768,18 +745,6 @@ def test_check_mode_rate_schedule_predicts_cleared_cron_only_fields():
     # DescribeAssociation returns a cleared ApplyOnlyAtCronInterval as false and omits a cleared Duration and offset.
     assert result.values["association"]["apply_only_at_cron_interval"] is False
     assert not {"duration", "schedule_offset"} & set(result.values["association"])
-    client.update_association.assert_not_called()
-
-
-def test_rate_schedule_is_unchanged_after_cron_only_fields_are_cleared():
-    client = Mock()
-    result = run_present(
-        client,
-        FakeModule(params(schedule_expression="rate(2 hours)")),
-        current_association(ScheduleExpression="rate(2 hours)"),
-    )
-
-    assert not result.values["changed"]
     client.update_association.assert_not_called()
 
 

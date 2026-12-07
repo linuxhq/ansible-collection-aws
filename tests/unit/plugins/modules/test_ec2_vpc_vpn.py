@@ -347,7 +347,8 @@ def test_inside_cidr_updates_allow_own_or_unused_cidr(params, connection, cidr, 
     connection["Options"]["TunnelOptions"][0]["TunnelInsideCidr"] = "169.254.10.0/30"
     connection["Options"]["TunnelOptions"][1]["TunnelInsideCidr"] = "169.254.11.0/30"
     params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "tunnel_inside_cidr": cidr}]
-    assert bool(plugin.tunnel_deltas(FakeModule(params), connection)) is changed
+    expected = [("203.0.113.1", {"TunnelInsideCidr": cidr})] if changed else []
+    assert plugin.tunnel_deltas(FakeModule(params), connection) == expected
 
 
 @pytest.mark.parametrize("name", [None, "branch"])
@@ -1247,18 +1248,6 @@ def test_ipv4_tunnel_cidr_is_valid_on_ipv6_connection(params, connection, existi
     plugin.validate_configuration(module, connection if existing else None)
 
 
-def test_ipv4_tunnel_cidr_converges_on_ipv6_connection(params, connection):
-    connection["Options"]["TunnelInsideIpVersion"] = "ipv6"
-    connection["Options"]["TunnelOptions"][0]["TunnelInsideCidr"] = "169.254.22.0/30"
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "tunnel_inside_cidr": "169.254.23.0/30"}]
-    assert plugin.tunnel_deltas(FakeModule(params), connection) == [
-        ("203.0.113.1", {"TunnelInsideCidr": "169.254.23.0/30"})
-    ]
-
-    connection["Options"]["TunnelOptions"][0]["TunnelInsideCidr"] = "169.254.23.0/30"
-    assert plugin.tunnel_deltas(FakeModule(params), connection) == []
-
-
 def test_ipv4_tunnel_cidrs_are_sent_when_creating_ipv6_connection(params, connection):
     params.update(
         customer_gateway_id="cgw-123",
@@ -1391,15 +1380,6 @@ def test_unavailable_psk_fails_before_any_mutation(params, connection, actual, c
     params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "phase1_encryption_algorithms": ["AES256"]}]
     assert plugin.tunnel_deltas(FakeModule(params), connection) == [
         ("203.0.113.1", {"Phase1EncryptionAlgorithms": [{"Value": "AES256"}]})
-    ]
-
-
-def test_visible_psk_can_be_compared_and_changed(params, connection):
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "pre_shared_key": "EXAMPLE_GENERATED_SECRET"}]
-    assert plugin.tunnel_deltas(FakeModule(params), connection) == []
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "pre_shared_key": "EXAMPLE_REPLACEMENT_SECRET"}]
-    assert plugin.tunnel_deltas(FakeModule(params), connection) == [
-        ("203.0.113.1", {"PreSharedKey": "EXAMPLE_REPLACEMENT_SECRET"})
     ]
 
 

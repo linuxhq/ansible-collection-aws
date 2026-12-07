@@ -597,7 +597,7 @@ def main():
 
     command = response["Command"]
     command_id = command["CommandId"]
-    command_status = command.get("Status")
+    command_status = command["Status"]
 
     result = {
         "changed": True,

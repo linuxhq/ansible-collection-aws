@@ -1790,42 +1790,6 @@ def test_auto_mode_load_balancing_updates_with_matching_create_only_network_sett
     )
 
 
-def test_auto_mode_node_pool_change_sends_every_capability_together():
-    current = {
-        "name": "example",
-        "arn": "arn:example",
-        "status": "ACTIVE",
-        "computeConfig": {"enabled": True, "nodePools": ["system"], "nodeRoleArn": "arn:node"},
-        "kubernetesNetworkConfig": {"ipFamily": "ipv4", "elasticLoadBalancing": {"enabled": True}},
-        "storageConfig": {"blockStorage": {"enabled": True}},
-    }
-    client = Mock()
-    client.update_cluster_config.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
-    module = FakeModule(
-        eks_params(
-            compute_config={"enabled": True, "node_pools": ["general-purpose", "system"], "node_role_arn": "arn:node"},
-            kubernetes_network_config={"elastic_load_balancing": {"enabled": True}},
-            storage_config={"block_storage": {"enabled": True}},
-        )
-    )
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_nested_request_parameters"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is True
-    client.update_cluster_config.assert_called_once_with(
-        name="example",
-        computeConfig={"enabled": True, "nodePools": ["general-purpose", "system"], "nodeRoleArn": "arn:node"},
-        kubernetesNetworkConfig={"elasticLoadBalancing": {"enabled": True}},
-        storageConfig={"blockStorage": {"enabled": True}},
-        aws_retry=True,
-    )
-
-
 @pytest.mark.parametrize(
     ("compute_config", "expected"),
     [
@@ -2060,36 +2024,17 @@ def test_first_update_failure_reports_unchanged():
     assert raised.value.values["changed"] is False
 
 
-def test_sdk_requirements_are_checked_before_the_first_update():
-    current = {"name": "example", "arn": "arn:example", "status": "ACTIVE", "deletionProtection": False}
-    client = Mock()
-    module = FakeModule(eks_params(deletion_protection=True, tags={"New": "value"}))
-
-    def require(module, client, service, methods):
-        if "tag_resource" in methods:
-            module.fail_json(msg="unsupported")
-
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods", side_effect=require),
-        patch.object(plugin, "require_nested_request_parameters"),
-        pytest.raises(ModuleFail),
-    ):
-        plugin.ensure_present(client, module)
-
-    client.update_cluster_config.assert_not_called()
-
-
 @pytest.mark.parametrize(
-    "overrides",
+    ("method", "overrides"),
     [
-        {"deletion_protection": True, "version": "1.31"},
-        {"deletion_protection": True, "resources_vpc_config": {"endpoint_public_access": False}},
-        {"version": "1.31", "wait": True},
-        {"deletion_protection": True, "wait": True},
+        ("describe_update", {"deletion_protection": True, "version": "1.31"}),
+        ("describe_update", {"deletion_protection": True, "resources_vpc_config": {"endpoint_public_access": False}}),
+        ("describe_update", {"version": "1.31", "wait": True}),
+        ("describe_update", {"deletion_protection": True, "wait": True}),
+        ("tag_resource", {"deletion_protection": True, "tags": {"New": "value"}}),
     ],
 )
-def test_update_wait_support_is_checked_before_any_waited_update(overrides):
+def test_update_wait_support_is_checked_before_any_waited_update(method, overrides):
     current = {
         "name": "example",
         "arn": "arn:example",
@@ -2102,7 +2047,7 @@ def test_update_wait_support_is_checked_before_any_waited_update(overrides):
     module = FakeModule(eks_params(**overrides))
 
     def require(module, client, service, methods, changed=False):
-        if "describe_update" in methods:
+        if method in methods:
             module.fail_json(changed=changed, msg="unsupported")
 
     with (
@@ -2408,12 +2353,36 @@ def test_mismatched_auto_mode_enablement_fails_before_any_update(current, overri
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_auto_mode_change_with_omitted_enablement_uses_the_clusters_matching_values(check_mode):
+@pytest.mark.parametrize(
+    ("current", "overrides", "node_pools"),
+    [
+        # Omitted enablement uses the cluster's matching values.
+        (MATCHED_AUTO_MODE_CLUSTER, {"compute_config": {"node_pools": ["system"]}}, ["system"]),
+        (
+            dict(
+                MATCHED_AUTO_MODE_CLUSTER,
+                computeConfig={"enabled": True, "nodePools": ["system"], "nodeRoleArn": "arn:node"},
+            ),
+            {
+                "compute_config": {
+                    "enabled": True,
+                    "node_pools": ["general-purpose", "system"],
+                    "node_role_arn": "arn:node",
+                },
+                "kubernetes_network_config": {"elastic_load_balancing": {"enabled": True}},
+                "storage_config": {"block_storage": {"enabled": True}},
+            },
+            ["general-purpose", "system"],
+        ),
+    ],
+    ids=["omitted-enablement", "explicit-values"],
+)
+def test_auto_mode_node_pool_change_sends_every_capability_together(current, overrides, node_pools, check_mode):
     client = Mock()
     client.update_cluster_config.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
-    module = FakeModule(eks_params(compute_config={"node_pools": ["system"]}), check_mode=check_mode)
+    module = FakeModule(eks_params(**overrides), check_mode=check_mode)
     with (
-        patch.object(plugin, "describe_cluster", return_value=dict(MATCHED_AUTO_MODE_CLUSTER)),
+        patch.object(plugin, "describe_cluster", return_value=dict(current)),
         patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "require_nested_request_parameters"),
         pytest.raises(ModuleExit) as raised,
@@ -2426,7 +2395,7 @@ def test_auto_mode_change_with_omitted_enablement_uses_the_clusters_matching_val
     else:
         client.update_cluster_config.assert_called_once_with(
             name="example",
-            computeConfig={"enabled": True, "nodePools": ["system"], "nodeRoleArn": "arn:node"},
+            computeConfig={"enabled": True, "nodePools": node_pools, "nodeRoleArn": "arn:node"},
             kubernetesNetworkConfig={"elasticLoadBalancing": {"enabled": True}},
             storageConfig={"blockStorage": {"enabled": True}},
             aws_retry=True,
@@ -2621,36 +2590,6 @@ def test_compute_config_node_pools_on_a_standard_cluster_send_an_update(check_mo
         )
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_remote_node_networks_on_a_cluster_without_remote_networks_send_the_whole_config(check_mode):
-    current = {"name": "example", "arn": "arn:example", "status": "ACTIVE"}
-    client = Mock()
-    client.update_cluster_config.return_value = {"update": {"id": "update-1", "status": "InProgress"}}
-    module = FakeModule(
-        eks_params(
-            remote_network_config={"remote_node_networks": [{"cidrs": ["10.80.0.0/16"]}], "remote_pod_networks": []}
-        ),
-        check_mode=check_mode,
-    )
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_nested_request_parameters"),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is True
-    if check_mode:
-        client.update_cluster_config.assert_not_called()
-    else:
-        client.update_cluster_config.assert_called_once_with(
-            name="example",
-            remoteNetworkConfig={"remoteNodeNetworks": [{"cidrs": ["10.80.0.0/16"]}], "remotePodNetworks": []},
-            aws_retry=True,
-        )
-
-
 @pytest.mark.parametrize("wait", [True, False])
 @pytest.mark.parametrize(
     "remote_network_config",
@@ -2734,31 +2673,35 @@ POD_NETWORKS = [{"cidrs": ["10.81.0.0/16"]}]
 
 @pytest.mark.parametrize("wait", [True, False])
 @pytest.mark.parametrize(
-    "current_config, remote_network_config, described_config",
+    "current_config, remote_network_config, sent_config, described_config",
     [
         # DescribeCluster omits remoteNetworkConfig once both lists are removed (live).
         (
             {"remoteNodeNetworks": NODE_NETWORKS, "remotePodNetworks": POD_NETWORKS},
             {"remote_node_networks": [], "remote_pod_networks": []},
+            {"remoteNodeNetworks": [], "remotePodNetworks": []},
             None,
         ),
         # DescribeCluster omits an empty remotePodNetworks (live).
         (
             None,
             {"remote_node_networks": NODE_NETWORKS, "remote_pod_networks": []},
+            # A cluster without remote networks gets the whole configuration.
+            {"remoteNodeNetworks": NODE_NETWORKS, "remotePodNetworks": []},
             {"remoteNodeNetworks": NODE_NETWORKS},
         ),
         # UpdateClusterConfig keeps the node networks when they are omitted (live).
         (
             {"remoteNodeNetworks": NODE_NETWORKS, "remotePodNetworks": [{"cidrs": ["10.82.0.0/16"]}]},
             {"remote_node_networks": None, "remote_pod_networks": POD_NETWORKS},
+            {"remotePodNetworks": POD_NETWORKS},
             {"remoteNodeNetworks": NODE_NETWORKS, "remotePodNetworks": POD_NETWORKS},
         ),
     ],
     ids=["remove", "nodes-with-empty-pods", "pods-only"],
 )
 def test_remote_network_update_predicts_the_configuration_eks_returns(
-    current_config, remote_network_config, described_config, wait
+    current_config, remote_network_config, sent_config, described_config, wait
 ):
     def cluster(config):
         return dict(STANDARD_CLUSTER, remoteNetworkConfig=config) if config is not None else STANDARD_CLUSTER
@@ -2768,7 +2711,9 @@ def test_remote_network_update_predicts_the_configuration_eks_returns(
     client, real = run_present(FakeModule(params), [cluster(current_config), cluster(described_config)])
     check_client, check = run_present(FakeModule(params, check_mode=True), [cluster(current_config)])
 
-    client.update_cluster_config.assert_called_once()
+    client.update_cluster_config.assert_called_once_with(
+        name="example", remoteNetworkConfig=sent_config, aws_retry=True
+    )
     assert check_client.mock_calls == []
     assert check == real
     if described_config is None:

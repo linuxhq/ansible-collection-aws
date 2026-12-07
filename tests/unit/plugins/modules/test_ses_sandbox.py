@@ -246,28 +246,22 @@ def test_use_case_description_does_not_trigger_a_request():
     client.put_account_details.assert_not_called()
 
 
-def test_omitted_choices_keep_current_values():
-    client = Mock()
-    details = dict(DETAILS, contact_language="JA", mail_type="MARKETING")
-    result, _require, _get = run(
-        FakeModule(params(website_url="https://example.org"), client=client),
-        {"details": details, "production_access_enabled": True},
-        {"details": details, "production_access_enabled": True},
-    )
-
-    assert result.values["changed"]
-    request = client.put_account_details.call_args.kwargs
-    assert request["ContactLanguage"] == "JA"
-    assert request["MailType"] == "MARKETING"
-
-
-@pytest.mark.parametrize(("contact_language", "mail_type"), [("ja", "marketing"), ("JA", "MARKETING")])
-def test_supplied_choices_are_converged(contact_language, mail_type):
+@pytest.mark.parametrize(
+    ("overrides", "details"),
+    [
+        # Omitted choices keep the stored values.
+        ({"website_url": "https://example.org"}, dict(DETAILS, contact_language="JA", mail_type="MARKETING")),
+        ({"contact_language": "ja", "mail_type": "marketing"}, DETAILS),
+        ({"contact_language": "JA", "mail_type": "MARKETING"}, DETAILS),
+    ],
+    ids=["omitted-keeps-stored", "lowercase-supplied", "uppercase-supplied"],
+)
+def test_choices_are_converged(overrides, details):
     client = Mock()
     result, _require, _get = run(
-        FakeModule(params(contact_language=contact_language, mail_type=mail_type), client=client),
-        {"details": DETAILS, "production_access_enabled": True},
-        {"details": DETAILS, "production_access_enabled": True},
+        FakeModule(params(**overrides), client=client),
+        {"details": details, "production_access_enabled": True},
+        {"details": details, "production_access_enabled": True},
     )
 
     assert result.values["changed"]

@@ -553,11 +553,10 @@ def wait_for_association_version(client, module, association_id, association_ver
 def ensure_absent(client, module, current):
     name = module.params["name"]
     changed = current is not None
-    association_id = (current or {}).get("AssociationId")
 
     if changed and not module.check_mode:
         try:
-            client.delete_association(AssociationId=association_id, aws_retry=True)
+            client.delete_association(AssociationId=current["AssociationId"], aws_retry=True)
         except is_boto3_error_code("AssociationDoesNotExist"):
             pass
         except (BotoCoreError, ClientError) as e:
@@ -572,8 +571,8 @@ def ensure_absent(client, module, current):
         "state": "absent",
     }
 
-    if association_id:
-        result["association_id"] = association_id
+    if changed:
+        result["association_id"] = current["AssociationId"]
 
     module.exit_json(**result)
 
@@ -604,7 +603,7 @@ def ensure_present(client, module, current):
         current_comparable = {key: value for key, value in current_comparable.items() if key in desired_comparable}
 
     aws_targets = desired_comparable.get("targets")
-    association_id = (current or {}).get("AssociationId")
+    association_id = current["AssociationId"] if current else None
     desired = scrub_none_parameters(
         snake_dict_to_camel_dict(
             {

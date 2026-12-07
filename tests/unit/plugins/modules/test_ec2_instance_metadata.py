@@ -65,37 +65,34 @@ def test_check_mode_projects_clearing_an_account_default():
     assert require.call_args.args[3] == {"get_instance_metadata_defaults": ()}
 
 
-def test_update_projects_new_defaults_without_a_stale_refresh():
+@pytest.mark.parametrize(
+    ("option", "value", "sdk_key"),
+    [
+        ("http_tokens", "required", "HttpTokens"),
+        ("http_tokens_enforced", "enabled", "HttpTokensEnforced"),
+    ],
+)
+def test_update_projects_new_defaults_without_a_stale_refresh(option, value, sdk_key):
     client = Mock()
     client.modify_instance_metadata_defaults.return_value = {"Return": True}
-    module = FakeModule(metadata_params(http_tokens="required"), client=client)
+    module = FakeModule(metadata_params(**{option: value}), client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
         patch.object(plugin, "require_client_methods") as require,
         patch.object(
             plugin,
             "get_instance_metadata_defaults",
-            return_value={"http_tokens": "optional"},
+            return_value={"http_tokens": "optional", "managed_by": "account"},
         ) as get_defaults,
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.main()
 
-    assert raised.value.values["account_level"]["http_tokens"] == "required"
+    assert raised.value.values["account_level"][option] == value
     assert get_defaults.call_count == 1
+    client.modify_instance_metadata_defaults.assert_called_once_with(**{sdk_key: value}, aws_retry=True)
     assert require.call_count == 2
-    assert require.call_args.args[3] == {"modify_instance_metadata_defaults": ("HttpTokens",)}
-
-
-def test_http_tokens_enforced_is_updated():
-    client = Mock()
-    client.modify_instance_metadata_defaults.return_value = {"Return": True}
-    result, require = run_metadata(client, metadata_params(http_tokens_enforced="enabled"), {"managed_by": "account"})
-
-    assert result.type is ModuleExit
-    assert result.value.values["account_level"]["http_tokens_enforced"] == "enabled"
-    client.modify_instance_metadata_defaults.assert_called_once_with(HttpTokensEnforced="enabled", aws_retry=True)
-    assert require.call_args.args[3] == {"modify_instance_metadata_defaults": ("HttpTokensEnforced",)}
+    assert require.call_args.args[3] == {"modify_instance_metadata_defaults": (sdk_key,)}
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
