@@ -154,7 +154,7 @@ phone_numbers:
       type: str
     phone_number_id:
       description: The phone number ID.
-      returned: when returned by AWS
+      returned: always
       type: str
     pool_id:
       description: The pool the phone number is associated with.

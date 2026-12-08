@@ -169,7 +169,7 @@ association:
       type: str
     association_version:
       description: Association version.
-      returned: when available
+      returned: always
       type: str
     automation_target_parameter_name:
       description: The Automation runbook parameter that the association uses to branch out to its targets.

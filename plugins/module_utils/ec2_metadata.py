@@ -21,7 +21,7 @@ def get_instance_metadata_defaults(client, module):
         )
 
     return boto3_resource_to_ansible_dict(
-        response.get("AccountLevel", {}),
+        response["AccountLevel"],
         transform_tags=False,
         force_tags=False,
     )

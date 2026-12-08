@@ -553,7 +553,7 @@ def matching_flow_logs(module, flow_logs, desired):
     resource_ids = set(normalized_resource_ids(module))
     matching = []
     for flow_log in flow_logs:
-        if flow_log.get("ResourceId") not in resource_ids:
+        if flow_log["ResourceId"] not in resource_ids:
             continue
 
         normalized = boto3_resource_to_ansible_dict(flow_log, transform_tags=False, force_tags=False)

@@ -461,12 +461,21 @@ SENDER_2 = dict(
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
-def test_absent_fails_without_mutation_for_last_phone_number(check_mode):
+@pytest.mark.parametrize(
+    ("listing", "origination_identity", "phone_number"),
+    [
+        ([PHONE_1], "phone-1", True),
+        ([SENDER_1], "sender-1", False),
+        ([SENDER_1], SENDER_1["OriginationIdentityArn"], False),
+    ],
+    ids=["phone-number", "sender-id", "sender-id-arn"],
+)
+def test_absent_fails_without_mutation_for_the_last_identity(listing, origination_identity, phone_number, check_mode):
     client = Mock()
-    module = absent_params(check_mode=check_mode)
+    module = absent_params(origination_identity, check_mode=check_mode)
     with (
         patch.object(plugin, "require_client_methods") as require,
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [PHONE_1])),
+        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, listing)),
         patch.object(
             pinpoint_sms_voice,
             "paginated_query_with_retries",
@@ -488,31 +497,11 @@ def test_absent_fails_without_mutation_for_last_phone_number(check_mode):
     ]
 
     assert raised.value.values["changed"] is False
-    assert raised.value.values["msg"] == plugin.last_phone_number_message("phone-1", "pool-1")
-    assert "linuxhq.aws.pinpoint_sms_voice_phone_pool" in raised.value.values["msg"]
-    client.disassociate_origination_identity.assert_not_called()
-    client.delete_pool.assert_not_called()
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("origination_identity", ["sender-1", SENDER_1["OriginationIdentityArn"]])
-def test_absent_fails_without_mutation_for_sole_sender_id(origination_identity, check_mode):
-    client = Mock()
-    with (
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "current_associations", return_value=({"PoolId": "pool-1"}, [SENDER_1])),
-        patch.object(
-            pinpoint_sms_voice,
-            "paginated_query_with_retries",
-            return_value={"Pools": [{"PoolId": "pool-1", "Status": "ACTIVE"}]},
-        ),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_absent(client, absent_params(origination_identity, check_mode=check_mode))
-
-    assert raised.value.values["changed"] is False
-    assert raised.value.values["msg"] == plugin.last_phone_number_message(origination_identity, "pool-1", False)
-    assert raised.value.values["msg"].startswith(f"Origination identity {origination_identity} is the last")
+    message = raised.value.values["msg"]
+    assert message == plugin.last_phone_number_message(origination_identity, "pool-1", phone_number)
+    subject = "Phone number" if phone_number else "Origination identity"
+    assert message.startswith(f"{subject} {origination_identity} is the last")
+    assert "linuxhq.aws.pinpoint_sms_voice_phone_pool" in message
     client.disassociate_origination_identity.assert_not_called()
     client.delete_pool.assert_not_called()
 

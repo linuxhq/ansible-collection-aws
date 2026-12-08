@@ -166,7 +166,7 @@ command:
           type: bool
     command_id:
       description: Command ID assigned by AWS Systems Manager.
-      returned: when available
+      returned: always
       type: str
     comment:
       description: Comment associated with the command.
@@ -264,7 +264,7 @@ command:
       type: str
     status:
       description: Command status.
-      returned: when available
+      returned: always
       type: str
     status_details:
       description: Detailed command status.

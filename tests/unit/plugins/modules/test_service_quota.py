@@ -183,25 +183,6 @@ def test_non_adjustable_quota_fails_before_requesting(check_mode):
     client.request_service_quota_increase.assert_not_called()
 
 
-def test_non_adjustable_quota_at_the_desired_value_is_unchanged():
-    client = Mock()
-    client.get_service_quota.return_value = {"Quota": {"Value": 10.0, "Adjustable": False}}
-    result = run(FakeModule(params(), client=client))[0]
-
-    assert isinstance(result, ModuleExit)
-    assert not result.values["changed"]
-
-
-def test_missing_applied_quota_falls_back_to_default():
-    client = Mock()
-    client.get_service_quota.side_effect = sdk_error("NoSuchResourceException", "GetServiceQuota")
-    client.get_aws_default_service_quota.return_value = {"Quota": {"Value": 10.0}}
-    result = run(FakeModule(params(), client=client))[0]
-
-    assert not result.values["changed"]
-    client.get_aws_default_service_quota.assert_called_once_with(QuotaCode="L-1", ServiceCode="ec2", aws_retry=True)
-
-
 def test_context_id_requests_a_resource_level_increase():
     client = Mock()
     client.get_service_quota.return_value = {"Quota": {"Value": 5.0, "QuotaContext": {"ContextId": "arn:resource"}}}
@@ -325,14 +306,32 @@ def test_context_without_applied_value_requests_a_resource_level_increase():
     )
 
 
-def test_context_without_applied_value_at_the_desired_value_is_unchanged():
+@pytest.mark.parametrize(
+    ("context_id", "get_service_quota", "default_quota"),
+    [
+        (None, {"return_value": {"Quota": {"Value": 10.0, "Adjustable": False}}}, None),
+        (None, {"side_effect": sdk_error("NoSuchResourceException", "GetServiceQuota")}, {"Value": 10.0}),
+        (
+            "arn:resource",
+            {
+                "side_effect": [
+                    sdk_error("NoSuchResourceException", "GetServiceQuota"),
+                    {"Quota": dict(RESOURCE_SCOPE_QUOTA, Value=10.0)},
+                ]
+            },
+            None,
+        ),
+    ],
+    ids=["non-adjustable", "default-quota", "resource-context"],
+)
+def test_quota_at_the_desired_value_is_unchanged(context_id, get_service_quota, default_quota):
     client = Mock()
-    client.get_service_quota.side_effect = [
-        sdk_error("NoSuchResourceException", "GetServiceQuota"),
-        {"Quota": dict(RESOURCE_SCOPE_QUOTA, Value=10.0)},
-    ]
-    result = run(FakeModule(params(context_id="arn:resource"), client=client))[0]
+    client.get_service_quota.configure_mock(**get_service_quota)
+    client.get_aws_default_service_quota.return_value = {"Quota": default_quota}
+    result = run(FakeModule(params(context_id=context_id), client=client))[0]
 
     assert isinstance(result, ModuleExit)
     assert not result.values["changed"]
     client.request_service_quota_increase.assert_not_called()
+    if default_quota:
+        client.get_aws_default_service_quota.assert_called_once_with(QuotaCode="L-1", ServiceCode="ec2", aws_retry=True)

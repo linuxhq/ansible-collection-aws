@@ -304,7 +304,7 @@ def main():
             force_tags=False,
             nested_transforms={"terms": normalize_terms},
         )
-        for product in response.get("PriceList", [])
+        for product in response["PriceList"]
     ]
 
     module.exit_json(

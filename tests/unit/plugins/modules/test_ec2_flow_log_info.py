@@ -7,13 +7,19 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
 def test_module_contract():
     options = assert_module_contract(plugin)
     assert options["argument_spec"]["resource_ids"]["elements"] == "str"
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["flow_logs"]["contains"], "ec2", "FlowLog")
 
 
 def test_flow_log_ids_are_sent_to_aws():

@@ -7,7 +7,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -22,6 +24,12 @@ def test_module_contract():
             "instance_metadata_tags",
         ]
     ]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(
+        documented_returns(plugin)["account_level"]["contains"], "ec2", "InstanceMetadataDefaultsResponse"
+    )
 
 
 def metadata_params(**overrides):

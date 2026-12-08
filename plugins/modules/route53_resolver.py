@@ -526,7 +526,7 @@ def create_resolver_endpoint(client, module, desired, deadline=None):
 
 
 def delete_resolver_endpoint(client, module, endpoint, deadline=None):
-    resolver_endpoint_id = endpoint.get("Id")
+    resolver_endpoint_id = endpoint["Id"]
 
     try:
         client.delete_resolver_endpoint(
@@ -570,7 +570,7 @@ def ensure_absent(client, module):
     changed = endpoint is not None and not deleting
 
     if deleting and module.params["wait"] and not module.check_mode:
-        wait_for_resolver_endpoint_status(client, module, endpoint.get("Id"), "deleted", deadline=deadline)
+        wait_for_resolver_endpoint_status(client, module, endpoint["Id"], "deleted", deadline=deadline)
     elif changed and not module.check_mode:
         changed = delete_resolver_endpoint(client, module, endpoint, deadline=deadline)
 
@@ -603,7 +603,7 @@ def ensure_present(client, module, deadline=None):
             if module.check_mode:
                 endpoint = None
             else:
-                wait_for_resolver_endpoint_status(client, module, endpoint.get("Id"), "deleted", deadline=deadline)
+                wait_for_resolver_endpoint_status(client, module, endpoint["Id"], "deleted", deadline=deadline)
                 return ensure_present(client, module, deadline=deadline)
         else:
             endpoint = resolver_endpoint_with_ip_addresses(client, module, endpoint)
@@ -656,7 +656,7 @@ def ensure_present(client, module, deadline=None):
         and endpoint.get("Status") not in ("OPERATIONAL", "ACTION_NEEDED")
     ):
         if not module.check_mode:
-            wait_for_resolver_endpoint_status(client, module, endpoint.get("Id"), "settled", deadline=deadline)
+            wait_for_resolver_endpoint_status(client, module, endpoint["Id"], "settled", deadline=deadline)
             return ensure_present(client, module, deadline=deadline)
 
         # A real run first waits for the endpoint to settle and lists it again. By then departing addresses are
@@ -827,7 +827,7 @@ def ensure_present(client, module, deadline=None):
                 if desired_comparable[field] is not None and current[field] != desired_comparable[field]
             ]
             if changed_optional_fields:
-                update_params = {"resolver_endpoint_id": endpoint.get("Id")}
+                update_params = {"resolver_endpoint_id": endpoint["Id"]}
                 for field in changed_optional_fields:
                     update_params[field] = desired[field]
 
@@ -858,7 +858,7 @@ def ensure_present(client, module, deadline=None):
                     endpoint = wait_for_resolver_endpoint_status(
                         client,
                         module,
-                        endpoint.get("Id"),
+                        update_params["resolver_endpoint_id"],
                         "settled" if ip_addresses_changed else "operational",
                         changed=True,
                         deadline=deadline,
@@ -1034,7 +1034,7 @@ def ordered_ip_address_changes(module, listed_ip_addresses, desired_ip_addresses
 
 def reconcile_resolver_endpoint_ip_addresses(client, module, endpoint, desired, changed=False, deadline=None):
     """Replace endpoint IP addresses; changed reports whether the endpoint was already modified."""
-    resolver_endpoint_id = endpoint.get("Id")
+    resolver_endpoint_id = endpoint["Id"]
     desired_ip_addresses = desired["ip_addresses"]
     changes = ordered_ip_address_changes(
         module, endpoint.get("IpAddresses") or [], desired_ip_addresses, changed=changed

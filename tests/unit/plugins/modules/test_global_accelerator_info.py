@@ -47,10 +47,11 @@ def test_module_contract():
 
 
 def test_empty_arn_lists_every_accelerator():
-    module = FakeModule({"arn": "", "include_endpoint_groups": False, "include_listeners": False}, client=Mock())
+    module = FakeModule({"arn": "", "include_endpoint_groups": True, "include_listeners": False}, client=Mock())
+    require = Mock()
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "require_client_methods", require),
         patch.object(plugin, "list_accelerators", return_value=[]) as list_accelerators,
         pytest.raises(ModuleExit) as raised,
     ):
@@ -59,22 +60,6 @@ def test_empty_arn_lists_every_accelerator():
     list_accelerators.assert_called_once_with(module.client(), module)
     module.client().describe_accelerator.assert_not_called()
     assert raised.value.values["accelerators"] == []
-
-
-def test_empty_results_require_only_the_accelerator_listing():
-    module = FakeModule(
-        {"arn": None, "include_endpoint_groups": True, "include_listeners": False},
-        client=Mock(),
-    )
-    require = Mock()
-    with (
-        patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "require_client_methods", require),
-        patch.object(plugin, "list_accelerators", return_value=[]),
-        pytest.raises(ModuleExit),
-    ):
-        plugin.main()
-
     # Listener, endpoint group, and tag methods are checked only when an accelerator is found.
     require.assert_not_called()
 

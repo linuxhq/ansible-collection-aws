@@ -7,7 +7,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
     failing_waiter,
 )
 
@@ -46,6 +48,14 @@ def test_module_contract():
 
     assert captured["argument_spec"]["wait_timeout"]["default"] == 300
     assert "required_if" not in captured
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(
+        documented_returns(plugin)["resolver_rule_association"]["contains"],
+        "route53resolver",
+        "ResolverRuleAssociation",
+    )
 
 
 def test_complete_waiter_stops_on_deleting_and_returns_failed_for_inspection():
