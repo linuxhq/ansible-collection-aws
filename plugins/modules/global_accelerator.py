@@ -704,6 +704,7 @@ from ansible_collections.amazon.aws.plugins.module_utils.tagging import (
     compare_aws_tags,
 )
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
+    boto3_resource_list_to_ansible_dict,
     boto3_resource_to_ansible_dict,
     scrub_none_parameters,
 )
@@ -881,9 +882,7 @@ def get_listeners(client, module, accelerator_arn, changed=False):
     )
 
     # Ranges keep the order AWS stores and lists them in, which decides the default health check port.
-    normalized = [
-        boto3_resource_to_ansible_dict(listener, transform_tags=False, force_tags=False) for listener in listeners
-    ]
+    normalized = boto3_resource_list_to_ansible_dict(listeners, transform_tags=False, force_tags=False)
     return sorted(normalized, key=lambda item: item["listener_arn"])
 
 
@@ -1238,25 +1237,23 @@ def endpoint_group_request(desired):
     request = {}
 
     if desired["endpoint_configurations"] is not None:
-        configurations = []
-        for configuration in desired["endpoint_configurations"]:
-            entry = {"EndpointId": configuration["endpoint_id"]}
-            if configuration["weight"] is not None:
-                entry["Weight"] = configuration["weight"]
+        request["EndpointConfigurations"] = [
+            scrub_none_parameters(
+                {
+                    "EndpointId": configuration["endpoint_id"],
+                    "Weight": configuration["weight"],
+                    "ClientIPPreservationEnabled": configuration["client_ip_preservation_enabled"],
+                    "AttachmentArn": configuration["attachment_arn"],
+                }
+            )
+            for configuration in desired["endpoint_configurations"]
+        ]
 
-            if configuration["client_ip_preservation_enabled"] is not None:
-                entry["ClientIPPreservationEnabled"] = configuration["client_ip_preservation_enabled"]
-
-            if configuration["attachment_arn"] is not None:
-                entry["AttachmentArn"] = configuration["attachment_arn"]
-
-            configurations.append(entry)
-
-        request["EndpointConfigurations"] = configurations
-
-    for field, request_field in ENDPOINT_GROUP_SETTINGS.items():
-        if desired[field] is not None:
-            request[request_field] = desired[field]
+    request.update(
+        scrub_none_parameters(
+            {request_field: desired[field] for field, request_field in ENDPOINT_GROUP_SETTINGS.items()}
+        )
+    )
 
     if desired["port_overrides"] is not None:
         request["PortOverrides"] = port_overrides_request(desired["port_overrides"])
