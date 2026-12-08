@@ -116,7 +116,7 @@ def run_in_progress_case(kind, check_mode, **overrides):
                 patch.object(
                     plugin,
                     "resolver_resource_with_tags",
-                    side_effect=lambda client, module, resource, resource_type: resource,
+                    side_effect=lambda client, module, resource, resource_type: dict(resource, Tags=[]),
                 )
             )
 

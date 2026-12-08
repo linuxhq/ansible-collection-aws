@@ -268,7 +268,7 @@ def main():
                 msg=f"Unable to get EC2 VPC managed prefix list entries for {prefix_list['PrefixListId']}",
             )
 
-        entries = response.get("Entries", [])
+        entries = response["Entries"]
 
         result_prefix_lists.append(
             dict(

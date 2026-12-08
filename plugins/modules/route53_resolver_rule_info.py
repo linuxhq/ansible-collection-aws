@@ -274,7 +274,7 @@ def main():
 
     normalized_rules = []
     for rule in resolver_rules:
-        resolver_rule_id = rule.get("Id")
+        resolver_rule_id = rule["Id"]
         tags = []
         # AWS-owned rules, such as the Internet Resolver rule, cannot be tagged, and only the account that created a
         # rule can see its tags.

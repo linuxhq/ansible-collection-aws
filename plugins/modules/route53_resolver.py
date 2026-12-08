@@ -610,7 +610,7 @@ def ensure_present(client, module, deadline=None):
             endpoint = resolver_resource_with_tags(client, module, endpoint, "endpoint")
 
     # Updates and IP address changes do not change tags, so later reads reuse these.
-    current_tags = (endpoint or {}).get("Tags", [])
+    current_tags = endpoint["Tags"] if endpoint else []
 
     comparable_fields = (
         "direction",
@@ -630,7 +630,7 @@ def ensure_present(client, module, deadline=None):
     # Failed addresses are not compared, but the endpoint stays ACTION_NEEDED until they are replaced.
     has_failed_ip_addresses = any(
         ip_address_status(ip_address) in FAILED_IP_ADDRESS_STATUSES
-        for ip_address in (endpoint or {}).get("IpAddresses") or []
+        for ip_address in (endpoint["IpAddresses"] if endpoint else [])
     )
     changed = has_failed_ip_addresses or not comparable_endpoints_match(current, desired_comparable)
     resource_changed = changed
@@ -661,7 +661,7 @@ def ensure_present(client, module, deadline=None):
 
         # A real run first waits for the endpoint to settle and lists it again. By then departing addresses are
         # gone, and a conversion to IPV4 has released the IPv6 addresses.
-        ip_addresses = endpoint.get("IpAddresses") or []
+        ip_addresses = endpoint["IpAddresses"]
         settled_ip_addresses = [
             ip_address_without_ipv6(ip_address) if endpoint.get("ResolverEndpointType") == "IPV4" else ip_address
             for ip_address in ip_addresses
@@ -727,7 +727,7 @@ def ensure_present(client, module, deadline=None):
             )
 
         # Address changes follow any endpoint update, so an order AWS would refuse fails before that update.
-        listed_ip_addresses = endpoint.get("IpAddresses") or []
+        listed_ip_addresses = endpoint["IpAddresses"]
         if desired_type == "DUALSTACK" and current["resolver_endpoint_type"] != "DUALSTACK":
             listed_ip_addresses = ip_addresses_with_requested_ipv6(endpoint, desired["ip_addresses"])
 
@@ -807,7 +807,7 @@ def ensure_present(client, module, deadline=None):
             release_ipv6 = module.params["wait"] and projected_desired.get("resolver_endpoint_type") == "IPV4"
             endpoint["IpAddresses"] = [
                 ip_address_without_ipv6(ip_address) if release_ipv6 else ip_address
-                for ip_address in endpoint.get("IpAddresses") or []
+                for ip_address in endpoint["IpAddresses"]
                 if ip_address_status(ip_address) not in FAILED_IP_ADDRESS_STATUSES
             ]
 
@@ -1036,14 +1036,12 @@ def reconcile_resolver_endpoint_ip_addresses(client, module, endpoint, desired, 
     """Replace endpoint IP addresses; changed reports whether the endpoint was already modified."""
     resolver_endpoint_id = endpoint["Id"]
     desired_ip_addresses = desired["ip_addresses"]
-    changes = ordered_ip_address_changes(
-        module, endpoint.get("IpAddresses") or [], desired_ip_addresses, changed=changed
-    )
+    changes = ordered_ip_address_changes(module, endpoint["IpAddresses"], desired_ip_addresses, changed=changed)
     if not changes:
         return endpoint
 
     # Addresses listed before an addition; an address missing from them was added by this run.
-    known_ip_ids = {listed["IpId"] for listed in endpoint.get("IpAddresses") or []}
+    known_ip_ids = {listed["IpId"] for listed in endpoint["IpAddresses"]}
     for index, (operation, ip_address) in enumerate(changes):
         if operation == "add":
             request_ip_address = snake_dict_to_camel_dict(ip_address, capitalize_first=True)
@@ -1197,7 +1195,7 @@ def comparable_endpoint(endpoint):
 def dual_stack_ip_addresses(endpoint, desired_ip_addresses):
     # Pair each existing address with the requested IPv6 address in the same entry.
     requests = []
-    for ip_address in usable_ip_addresses(endpoint.get("IpAddresses")):
+    for ip_address in usable_ip_addresses(endpoint["IpAddresses"]):
         current = comparable_ip_address(ip_address)
         for desired in desired_ip_addresses:
             if (
@@ -1223,7 +1221,7 @@ def ip_addresses_with_requested_ipv6(endpoint, desired_ip_addresses):
             if ip_address.get("IpId") in requested_ipv6
             else ip_address
         )
-        for ip_address in endpoint.get("IpAddresses") or []
+        for ip_address in endpoint["IpAddresses"]
     ]
 
 
