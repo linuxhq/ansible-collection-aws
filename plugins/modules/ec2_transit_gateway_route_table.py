@@ -376,7 +376,7 @@ def current_tags(route_table):
 
 
 def route_sort_key(route):
-    return ROUTE_STATE_ORDER.get(route.get("State"), 99)
+    return ROUTE_STATE_ORDER.get(route["State"], 99)
 
 
 def get_route_table_by_id(client, module, transit_gateway_route_table_id, changed=False):
@@ -614,7 +614,7 @@ def wait_for_route(client, module, transit_gateway_route_table_id, desired, dead
             changed=changed,
         )
 
-        if desired_route_matches(route, desired) and route.get("State") in (
+        if desired_route_matches(route, desired) and route["State"] in (
             "active",
             "blackhole",
         ):
@@ -622,7 +622,7 @@ def wait_for_route(client, module, transit_gateway_route_table_id, desired, dead
 
         # A deleting route cannot become active or blackhole; get_route() already drops deleted routes. A
         # route that is not yet visible is retried, since route searches are eventually consistent after a create.
-        if (route is None and seen) or (route or {}).get("State") == "deleting":
+        if (route is None and seen) or (route is not None and route["State"] == "deleting"):
             module.fail_json(
                 changed=changed,
                 msg=f"Unable to wait for EC2 transit gateway route {desired['destination_cidr_block']} to become {target}",
@@ -675,7 +675,7 @@ def ensure_route_absent(
     """
     wait = module.params["wait"] and not module.check_mode
 
-    if route is None or route.get("State") == "deleting":
+    if route is None or route["State"] == "deleting":
         if module.params["wait"] and route:
             # A real run waits until EC2 stops returning the route, so check mode predicts no route.
             if not module.check_mode:

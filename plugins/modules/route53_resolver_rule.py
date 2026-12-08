@@ -426,7 +426,7 @@ def create_resolver_rule(client, module, request, deadline=None):
 
 
 def delete_resolver_rule(client, module, rule, deadline=None):
-    resolver_rule_id = rule.get("Id")
+    resolver_rule_id = rule["Id"]
 
     try:
         client.delete_resolver_rule(
@@ -471,7 +471,7 @@ def ensure_absent(client, module):
     changed = rule is not None and not deleting
 
     if deleting and module.params["wait"] and not module.check_mode:
-        wait_for_resolver_rule_status(client, module, rule.get("Id"), "deleted", deadline=deadline)
+        wait_for_resolver_rule_status(client, module, rule["Id"], "deleted", deadline=deadline)
     elif changed and not module.check_mode:
         changed = delete_resolver_rule(client, module, rule, deadline=deadline)
 

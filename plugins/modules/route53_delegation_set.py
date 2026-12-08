@@ -113,12 +113,11 @@ def ensure_absent(client, module):
     name = module.params["name"]
     delegation_set = get_reusable_delegation_set(client, module)
     changed = delegation_set is not None
-    delegation_set_id = (delegation_set or {}).get("Id")
 
     if changed and not module.check_mode:
         try:
             client.delete_reusable_delegation_set(
-                Id=delegation_set_id,
+                Id=delegation_set["Id"],
                 aws_retry=True,
             )
         except is_boto3_error_code("NoSuchDelegationSet"):
@@ -196,7 +195,7 @@ def get_reusable_delegation_set(client, module):
         "Unable to list AWS Route53 reusable delegation sets",
     )
     for delegation_set in delegation_sets:
-        if delegation_set.get("CallerReference") == name:
+        if delegation_set["CallerReference"] == name:
             return delegation_set
 
     return None

@@ -1366,6 +1366,9 @@ def test_unavailable_psk_fails_before_any_mutation(params, connection, actual, c
         plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), connection)
 
     assert "EXAMPLE_DESIRED_SECRET" not in str(result.value)
+    assert result.value.values["msg"].endswith(
+        "Omit pre_shared_key to leave it unchanged, or set pre_shared_key_storage=Standard to replace it."
+    )
     assert client.mock_calls == []
     params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "phase1_encryption_algorithms": ["AES256"]}]
     assert plugin.tunnel_deltas(FakeModule(params), connection) == [
@@ -2092,21 +2095,6 @@ def test_moving_a_key_out_of_secrets_manager_sets_the_supplied_key(params, conne
 
     client.reset_mock()
     assert ensure(client, FakeModule(params, check_mode=check_mode), updated)["changed"] is False
-    assert client.mock_calls == []
-
-
-@pytest.mark.parametrize("check_mode", [True, False])
-def test_key_in_secrets_manager_without_storage_option_still_cannot_be_compared(params, connection, check_mode):
-    stored_in_secrets_manager(connection, "203.0.113.1")
-    params["tunnel_options"] = [{"outside_ip_address": "203.0.113.1", "pre_shared_key": "EXAMPLE_REPLACEMENT"}]
-    client = Mock()
-    with pytest.raises(ModuleFail) as raised:
-        plugin.ensure_present(client, FakeModule(params, check_mode=check_mode), connection)
-
-    assert "EXAMPLE_REPLACEMENT" not in str(raised.value)
-    assert raised.value.values["msg"].endswith(
-        "Omit pre_shared_key to leave it unchanged, or set pre_shared_key_storage=Standard to replace it."
-    )
     assert client.mock_calls == []
 
 

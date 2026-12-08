@@ -503,7 +503,7 @@ def wait_for_phone_number_active(client, module, phone_number_id, tags=None, cha
         "released",
         changed=changed,
     )
-    if phone_number.get("Status") == "ACTIVE" and module.params["state"] == "present":
+    if module.params["state"] == "present":
         phone_number = dict(phone_number)
         if tags is None:
             tags = ansible_dict_to_boto3_tag_list(phone_number_tags(client, module, phone_number, changed=changed))

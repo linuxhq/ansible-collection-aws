@@ -909,38 +909,6 @@ def test_create_returns_the_stored_domain_name_and_target_defaults(check_mode, d
     assert client.create_resolver_rule.call_count == (0 if check_mode else 1)
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_update_returns_the_target_defaults_of_a_new_target(check_mode):
-    client = Mock()
-    updated_targets = [
-        {"Ip": "192.0.2.2", "Port": 53, "Protocol": "Do53"},
-        {"Ip": "192.0.2.3", "Port": 5353, "Protocol": "Do53"},
-    ]
-    client.update_resolver_rule.return_value = {"ResolverRule": existing_rule(TargetIps=updated_targets)}
-    module = FakeModule(
-        rule_params(
-            target_ips=[
-                {"ip": "192.0.2.2", "ipv6": None, "port": None, "protocol": None, "server_name_indication": None},
-                {"ip": "192.0.2.3", "ipv6": None, "port": 5353, "protocol": None, "server_name_indication": None},
-            ]
-        ),
-        check_mode=check_mode,
-    )
-    with (
-        patch.object(plugin, "get_resolver_rule_by_name", return_value=existing_rule()),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        pytest.raises(ModuleExit) as result,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert result.value.values["changed"] is True
-    assert result.value.values["resolver_rule"]["target_ips"] == [
-        {"ip": "192.0.2.2", "port": 53, "protocol": "Do53"},
-        {"ip": "192.0.2.3", "port": 5353, "protocol": "Do53"},
-    ]
-    assert client.update_resolver_rule.call_count == (0 if check_mode else 1)
-
-
 def test_target_defaults_fill_the_port_aws_stores_for_an_omitted_one():
     # Live, AWS stores port 53 for a Do53 target and port 443 for a DoH target sent without a port.
     assert plugin.target_ips_with_aws_defaults(
@@ -962,9 +930,17 @@ def test_target_defaults_fill_the_port_aws_stores_for_an_omitted_one():
 def test_updating_rule_with_a_target_change_returns_the_complete_update_response(check_mode):
     # Live, UpdateResolverRule returns the rule COMPLETE, so a real run returns COMPLETE even without a wait.
     client = Mock()
-    updated = existing_rule(TargetIps=[{"Ip": "192.0.2.2", "Port": 53, "Protocol": "Do53"}])
+    updated = existing_rule(
+        TargetIps=[
+            {"Ip": "192.0.2.2", "Port": 53, "Protocol": "Do53"},
+            {"Ip": "192.0.2.3", "Port": 5353, "Protocol": "Do53"},
+        ]
+    )
     client.update_resolver_rule.return_value = {"ResolverRule": updated}
-    target = {"ip": "192.0.2.2", "ipv6": None, "port": None, "protocol": None, "server_name_indication": None}
+    targets = [
+        {"ip": "192.0.2.2", "ipv6": None, "port": None, "protocol": None, "server_name_indication": None},
+        {"ip": "192.0.2.3", "ipv6": None, "port": 5353, "protocol": None, "server_name_indication": None},
+    ]
     with (
         patch.object(
             plugin, "get_resolver_rule_by_name", side_effect=[existing_rule(Status="UPDATING"), existing_rule()]
@@ -973,11 +949,14 @@ def test_updating_rule_with_a_target_change_returns_the_complete_update_response
         patch.object(plugin, "wait_for_resolver_rule_status") as wait,
         pytest.raises(ModuleExit) as result,
     ):
-        plugin.ensure_present(client, FakeModule(rule_params(target_ips=[target]), check_mode=check_mode))
+        plugin.ensure_present(client, FakeModule(rule_params(target_ips=targets), check_mode=check_mode))
 
     assert result.value.values["changed"] is True
     assert result.value.values["resolver_rule"]["status"] == "COMPLETE"
-    assert result.value.values["resolver_rule"]["target_ips"] == [{"ip": "192.0.2.2", "port": 53, "protocol": "Do53"}]
+    assert result.value.values["resolver_rule"]["target_ips"] == [
+        {"ip": "192.0.2.2", "port": 53, "protocol": "Do53"},
+        {"ip": "192.0.2.3", "port": 5353, "protocol": "Do53"},
+    ]
     assert wait.call_count == (0 if check_mode else 1)
     assert client.update_resolver_rule.call_count == (0 if check_mode else 1)
 

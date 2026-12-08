@@ -14,7 +14,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     ModuleExit,
     ModuleFail,
     ModuleInitialized,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
     sdk_error,
 )
 
@@ -54,6 +56,12 @@ def test_module_contract():
     assert all(spec[key]["required"] for key in ("hosted_zone_id", "vpc_id", "vpc_region"))
     assert spec["wait"]["default"] is False
     assert spec["wait_timeout"]["default"] == 300
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    returns = documented_returns(plugin)
+    assert_documents_shape(returns["vpc"]["contains"], "route53", "VPC")
+    assert_documents_shape(returns["vpcs"]["contains"], "route53", "VPC")
 
 
 def test_null_required_ids_are_rejected_before_aws_calls():

@@ -188,8 +188,8 @@ MAX_FILTER_VALUES_PER_REQUEST = 100
 def route_sort_key(route):
     return (
         route.get("DestinationCidrBlock") or route.get("PrefixListId") or "",
-        route.get("Type") or "",
-        route.get("State") or "",
+        route["Type"],
+        route["State"],
     )
 
 

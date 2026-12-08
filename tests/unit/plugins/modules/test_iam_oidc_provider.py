@@ -43,7 +43,7 @@ def oidc_provider(**overrides):
 
 @pytest.mark.parametrize("error_code", ["ConcurrentModification", "AccessDenied"])
 def test_configured_retry_handles_concurrent_modification_only(error_code):
-    module = FakeModule({"state": "absent", "url": "https://issuer.example", "tags": None}, client=Mock())
+    module = FakeModule(oidc_params(state="absent", url="https://issuer.example"), client=Mock())
     original = plugin.AWSRetry.jittered_backoff
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
@@ -76,8 +76,8 @@ def test_absent_tolerates_provider_disappearing_during_delete():
         {"Error": {"Code": "NoSuchEntity", "Message": "gone"}},
         "DeleteOpenIDConnectProvider",
     )
-    module = FakeModule({"url": "https://example.com/id"})
-    current = {"OpenIDConnectProviderArn": "arn:provider"}
+    module = FakeModule(oidc_params())
+    current = oidc_provider()
     with (
         patch.object(plugin, "get_provider_by_url", return_value=current),
         patch.object(plugin, "require_client_methods"),
@@ -96,13 +96,7 @@ def test_module_contract():
 
 def test_main_only_requires_provider_listing_before_reconciliation():
     module = Mock(
-        params={
-            "client_id_list": ["client"],
-            "state": "present",
-            "tags": None,
-            "thumbprint_list": ["a" * 40],
-            "url": "https://example.com/id",
-        },
+        params=oidc_params(client_id_list=["client"], state="present", thumbprint_list=["a" * 40]),
         client=Mock(return_value=Mock()),
     )
     require_client_methods = Mock()
@@ -126,13 +120,7 @@ def test_main_only_requires_provider_listing_before_reconciliation():
 def test_thumbprint_of_another_length_is_rejected(thumbprint):
     assert_module_rejects(
         plugin,
-        {
-            "client_id_list": ["client"],
-            "state": "present",
-            "tags": None,
-            "thumbprint_list": [thumbprint],
-            "url": "https://example.com/id",
-        },
+        oidc_params(client_id_list=["client"], state="present", thumbprint_list=[thumbprint]),
         f"thumbprint_list entries must be exactly 40 characters: {thumbprint}",
     )
 
@@ -153,13 +141,7 @@ def test_non_hexadecimal_thumbprint_reaches_iam():
 def test_present_rejects_non_https_url():
     assert_module_rejects(
         plugin,
-        {
-            "client_id_list": [],
-            "state": "present",
-            "tags": None,
-            "thumbprint_list": [],
-            "url": "http://example.com/id",
-        },
+        oidc_params(client_id_list=[], state="present", thumbprint_list=[], url="http://example.com/id"),
         "url must begin with https://",
     )
 
@@ -186,23 +168,15 @@ def test_present_rejects_url_without_host_before_aws_calls(check_mode, url):
 def test_provider_list_limits_are_rejected():
     cases = [
         (
-            {
-                "client_id_list": [str(index) for index in range(101)],
-                "state": "present",
-                "tags": None,
-                "thumbprint_list": ["a" * 40],
-                "url": "https://example.com/id",
-            },
+            oidc_params(
+                client_id_list=[str(index) for index in range(101)], state="present", thumbprint_list=["a" * 40]
+            ),
             "client_id_list must contain at most 100 unique entries",
         ),
         (
-            {
-                "client_id_list": ["client"],
-                "state": "present",
-                "tags": None,
-                "thumbprint_list": [f"{index:040x}" for index in range(6)],
-                "url": "https://example.com/id",
-            },
+            oidc_params(
+                client_id_list=["client"], state="present", thumbprint_list=[f"{index:040x}" for index in range(6)]
+            ),
             "thumbprint_list must contain at most 5 unique entries",
         ),
     ]
@@ -236,13 +210,7 @@ def test_client_id_of_255_characters_is_accepted():
 def test_empty_thumbprint_list_is_rejected_before_aws_calls():
     assert_module_rejects(
         plugin,
-        {
-            "client_id_list": ["client"],
-            "state": "present",
-            "tags": None,
-            "thumbprint_list": [],
-            "url": "https://example.com/id",
-        },
+        oidc_params(client_id_list=["client"], state="present", thumbprint_list=[]),
         "thumbprint_list must not be empty; omit it to let IAM retrieve the thumbprint on create "
         "and to leave the existing thumbprints unchanged on update",
     )
@@ -317,22 +285,10 @@ def test_check_mode_on_an_existing_provider_matches_the_real_run(client_id_list,
     results = {}
     for check_mode in (False, True):
         module = FakeModule(
-            {
-                "client_id_list": client_id_list,
-                "purge_tags": True,
-                "tags": {"New": "x"},
-                "thumbprint_list": ["a" * 40],
-                "url": "https://example.com/id",
-            },
+            oidc_params(client_id_list=client_id_list, tags={"New": "x"}, thumbprint_list=["a" * 40]),
             check_mode=check_mode,
         )
-        current = {
-            "ClientIDList": ["b", "a"],
-            "OpenIDConnectProviderArn": "arn:provider",
-            "Tags": [],
-            "ThumbprintList": ["A" * 40],
-            "Url": "Example.com/id/",
-        }
+        current = oidc_provider(ClientIDList=["b", "a"], ThumbprintList=["A" * 40], Url="Example.com/id/")
         with (
             patch.object(plugin, "get_provider_by_url", return_value=current),
             patch.object(plugin, "require_client_methods"),

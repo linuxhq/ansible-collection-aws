@@ -8,13 +8,19 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
 def test_module_contract():
     options = assert_module_contract(plugin)
     assert options["argument_spec"]["id"]["type"] == "str"
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["delegation_sets"]["contains"], "route53", "DelegationSet")
 
 
 # GetReusableDelegationSet returns the bare ID for a full-path request as well.

@@ -7,7 +7,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
     sdk_error,
 )
 
@@ -45,6 +47,10 @@ def test_module_contract():
     captured = assert_module_contract(plugin)
 
     assert captured["argument_spec"]["group_ids"]["elements"] == "str"
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["placement_groups"]["contains"], "ec2", "PlacementGroup")
 
 
 def test_group_names_are_sent_as_the_group_name_filter():

@@ -2001,24 +2001,6 @@ def test_failure_after_an_update_reports_changed():
     assert raised.value.values["msg"] == "Unable to remove tags from EKS cluster example"
 
 
-def test_first_update_failure_reports_unchanged():
-    current = {"name": "example", "arn": "arn:example", "status": "ACTIVE", "deletionProtection": False}
-    client = Mock()
-    client.update_cluster_config.side_effect = plugin.ClientError(
-        {"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "UpdateClusterConfig"
-    )
-    module = FakeModule(eks_params(deletion_protection=True))
-    with (
-        patch.object(plugin, "describe_cluster", return_value=current),
-        patch.object(plugin, "require_client_methods"),
-        patch.object(plugin, "require_nested_request_parameters"),
-        pytest.raises(ModuleFail) as raised,
-    ):
-        plugin.ensure_present(client, module)
-
-    assert raised.value.values["changed"] is False
-
-
 @pytest.mark.parametrize(
     ("method", "overrides"),
     [

@@ -61,6 +61,17 @@ def unset_endpoint_group(**settings):
     return desired
 
 
+def unset_listener(**settings):
+    desired = {
+        "client_affinity": None,
+        "endpoint_groups": None,
+        "port_ranges": [{"from_port": 443, "to_port": 443}],
+        "protocol": "TCP",
+    }
+    desired.update(settings)
+    return desired
+
+
 def accelerator_params(**overrides):
     params = {
         "arn": None,
@@ -134,12 +145,7 @@ def port_override_listener_groups(overrides_by_listener):
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_listener_consolidation_releases_conflicting_ports_first(check_mode):
     current = [review_listener("arn:a", 80, 80), review_listener("arn:b", 81, 81), review_listener("arn:c", 90, 90)]
-    desired = {
-        "protocol": "TCP",
-        "client_affinity": "NONE",
-        "endpoint_groups": None,
-        "port_ranges": [{"from_port": 80, "to_port": 81}],
-    }
+    desired = review_desired(80, 81)
     module = FakeModule({"listeners": [desired], "purge_listeners": True}, check_mode=check_mode)
     client = Mock()
     remaining = {item["listener_arn"]: item["port_ranges"] for item in current}
@@ -623,17 +629,6 @@ def test_endpoint_group_comparison_ignores_unmanaged_fields():
     assert plugin.endpoint_group_requires_update(current, desired)
 
 
-def unset_listener(**settings):
-    desired = {
-        "client_affinity": None,
-        "endpoint_groups": None,
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
-    desired.update(settings)
-    return desired
-
-
 @pytest.mark.parametrize(
     "current_protocol, desired_protocol, path, expected",
     [
@@ -716,12 +711,7 @@ def test_check_mode_endpoint_group_create_predicts_the_stored_settings(settings,
 
 
 def test_created_listener_endpoint_groups_are_created_without_listing_them():
-    listener = {
-        "client_affinity": None,
-        "endpoint_groups": [unset_endpoint_group()],
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
+    listener = unset_listener(endpoint_groups=[unset_endpoint_group()])
     module = FakeModule({"listeners": [listener], "purge_endpoint_groups": True, "purge_listeners": True})
     client = Mock()
     client.create_listener.return_value = {"Listener": {"ClientAffinity": "NONE", "ListenerArn": "arn:listener"}}
@@ -775,12 +765,9 @@ SORTED_PORT_RANGES = [{"from_port": 7000, "to_port": 7001}, {"from_port": 9000, 
 def test_check_mode_endpoint_group_create_predicts_the_health_check_port_of_the_first_stored_listener_range(
     port_ranges, current_port_ranges, client_affinity, expected, accelerator_arn
 ):
-    listener = {
-        "client_affinity": client_affinity,
-        "endpoint_groups": [unset_endpoint_group()],
-        "port_ranges": port_ranges,
-        "protocol": "TCP",
-    }
+    listener = unset_listener(
+        client_affinity=client_affinity, endpoint_groups=[unset_endpoint_group()], port_ranges=port_ranges
+    )
     current_listeners = []
     if current_port_ranges is not None:
         current_listeners = [
@@ -1349,12 +1336,7 @@ def test_unchanged_listeners_listed_unsorted_match_and_return_sorted_ranges(clie
         },
         {"client_affinity": "NONE", "listener_arn": "arn:udp", "port_ranges": listed_ranges, "protocol": "UDP"},
     ]
-    desired = {
-        "client_affinity": None,
-        "endpoint_groups": None,
-        "port_ranges": listed_ranges,
-        "protocol": "TCP",
-    }
+    desired = unset_listener(port_ranges=listed_ranges)
     module = FakeModule(
         {"listeners": [desired], "purge_endpoint_groups": True, "purge_listeners": False},
         check_mode=check_mode,
@@ -1575,13 +1557,7 @@ def test_provider_limits_are_rejected():
 def test_listeners_with_different_protocols_may_share_ports():
     # Live: AWS accepts a UDP 53 listener next to a TCP 53 listener on the same accelerator.
     listeners = [
-        {
-            "client_affinity": None,
-            "endpoint_groups": None,
-            "port_ranges": [{"from_port": 53, "to_port": 53}],
-            "protocol": protocol,
-        }
-        for protocol in ("TCP", "UDP")
+        unset_listener(port_ranges=[{"from_port": 53, "to_port": 53}], protocol=protocol) for protocol in ("TCP", "UDP")
     ]
     module = FakeModule(accelerator_params(wait=True, listeners=listeners))
     with (
@@ -1599,12 +1575,10 @@ def port_override_listeners(listener_port):
         endpoint_group_region="us-east-1", port_overrides=[{"endpoint_port": 8080, "listener_port": listener_port}]
     )
     return [
-        {
-            "client_affinity": None,
-            "endpoint_groups": [endpoint_group],
-            "port_ranges": [{"from_port": 443, "to_port": 443}, {"from_port": 80, "to_port": 81}],
-            "protocol": "TCP",
-        }
+        unset_listener(
+            endpoint_groups=[endpoint_group],
+            port_ranges=[{"from_port": 443, "to_port": 443}, {"from_port": 80, "to_port": 81}],
+        )
     ]
 
 
@@ -1809,14 +1783,7 @@ def client_ip_preservation_listeners(endpoint_id, client_ip_preservation_enabled
             }
         ]
     )
-    return [
-        {
-            "client_affinity": None,
-            "endpoint_groups": [endpoint_group],
-            "port_ranges": [{"from_port": 443, "to_port": 443}],
-            "protocol": "TCP",
-        }
-    ]
+    return [unset_listener(endpoint_groups=[endpoint_group])]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -2072,18 +2039,8 @@ def test_an_ec2_endpoint_group_requested_by_arn_converges(check_mode, listed_id,
 
 @pytest.mark.parametrize("check_mode", [False, True])
 def test_listener_reconciliation_passes_the_accelerator_to_endpoint_group_matching(check_mode):
-    listener = {
-        "client_affinity": None,
-        "endpoint_groups": [endpoint_group_with(EIP_ARN)],
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
-    current_listener = {
-        "client_affinity": "NONE",
-        "listener_arn": "arn:listener",
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
+    listener = unset_listener(endpoint_groups=[endpoint_group_with(EIP_ARN)])
+    current_listener = review_listener("arn:listener", 443, 443)
     current = listed_endpoint_group(EIP_ALLOCATION_ID)
     module = FakeModule(
         {"listeners": [listener], "purge_endpoint_groups": True, "purge_listeners": True}, check_mode=check_mode
@@ -2187,22 +2144,10 @@ def test_a_create_sends_the_requested_arn_and_check_mode_predicts_the_listed_id(
     ],
 )
 def test_check_mode_create_predicts_the_listed_id_of_an_ec2_arn(accelerator_arn, listener_arn, endpoint_id, expected):
-    listener = {
-        "client_affinity": None,
-        "endpoint_groups": [endpoint_group_with(endpoint_id)],
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
+    listener = unset_listener(endpoint_groups=[endpoint_group_with(endpoint_id)])
     current_listeners = []
     if listener_arn is not None:
-        current_listeners = [
-            {
-                "client_affinity": "NONE",
-                "listener_arn": listener_arn,
-                "port_ranges": [{"from_port": 443, "to_port": 443}],
-                "protocol": "TCP",
-            }
-        ]
+        current_listeners = [review_listener(listener_arn, 443, 443)]
 
     module = FakeModule(
         {"listeners": [listener], "purge_endpoint_groups": True, "purge_listeners": True}, check_mode=True
@@ -2249,14 +2194,7 @@ def test_endpoint_groups_reject_duplicate_regions_and_endpoints():
 
 
 def endpoint_listeners(*endpoint_ids):
-    return [
-        {
-            "client_affinity": None,
-            "endpoint_groups": [endpoint_group_with(*endpoint_ids)],
-            "port_ranges": [{"from_port": 443, "to_port": 443}],
-            "protocol": "TCP",
-        }
-    ]
+    return [unset_listener(endpoint_groups=[endpoint_group_with(*endpoint_ids)])]
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -2368,14 +2306,7 @@ def test_distinct_ec2_endpoints_are_not_duplicates(endpoint_ids):
 )
 def test_empty_required_endpoint_strings_fail_before_any_aws_call(endpoint_group, message):
     # Ansible validates a null required string suboption as "".
-    listeners = [
-        {
-            "client_affinity": None,
-            "endpoint_groups": [unset_endpoint_group(**endpoint_group)],
-            "port_ranges": [{"from_port": 443, "to_port": 443}],
-            "protocol": "TCP",
-        }
-    ]
+    listeners = [unset_listener(endpoint_groups=[unset_endpoint_group(**endpoint_group)])]
     module = FakeModule(accelerator_params(wait=True, listeners=listeners))
     with (
         patch.object(plugin, "AnsibleAWSModule", lambda **kwargs: module),
@@ -2659,18 +2590,8 @@ def test_listener_replacement_lists_the_deleted_listener_endpoint_groups_once():
             }
         },
     ]
-    desired = {
-        "client_affinity": "NONE",
-        "endpoint_groups": None,
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
-    current = {
-        "client_affinity": "NONE",
-        "listener_arn": "arn:old",
-        "port_ranges": [{"from_port": 80, "to_port": 80}],
-        "protocol": "TCP",
-    }
+    desired = review_desired(443, 443)
+    current = review_listener("arn:old", 80, 80)
     module = FakeModule({"purge_listeners": True})
     with (
         patch.object(plugin, "reconcile_listeners", return_value=([], [], [desired], [current])),
@@ -2698,12 +2619,9 @@ def test_listener_creation_waits_before_endpoint_groups():
             "Protocol": "TCP",
         }
     }
-    desired = {
-        "client_affinity": "NONE",
-        "endpoint_groups": [unset_endpoint_group(endpoint_group_region="us-east-1")],
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
+    desired = unset_listener(
+        client_affinity="NONE", endpoint_groups=[unset_endpoint_group(endpoint_group_region="us-east-1")]
+    )
     module = FakeModule({"purge_listeners": True})
     with (
         patch.object(
@@ -2795,14 +2713,6 @@ def test_listener_create_retries_reuse_the_token():
 
 
 def test_listener_writes_release_conflicts_then_update_then_create_with_one_token_each():
-    def wanted(protocol, start, end, affinity=None):
-        return {
-            "client_affinity": affinity,
-            "endpoint_groups": None,
-            "port_ranges": [{"from_port": start, "to_port": end}],
-            "protocol": protocol,
-        }
-
     current = [
         review_listener("arn:a", 80, 80),
         review_listener("arn:b", 81, 81),
@@ -2810,10 +2720,10 @@ def test_listener_writes_release_conflicts_then_update_then_create_with_one_toke
         review_listener("arn:d", 9000, 9000),
     ]
     desired = [
-        wanted("TCP", 80, 81),
-        wanted("UDP", 53, 54),
-        wanted("UDP", 500, 500, "SOURCE_IP"),
-        wanted("UDP", 4500, 4500),
+        unset_listener(port_ranges=[{"from_port": 80, "to_port": 81}]),
+        unset_listener(port_ranges=[{"from_port": 53, "to_port": 54}], protocol="UDP"),
+        unset_listener(client_affinity="SOURCE_IP", port_ranges=[{"from_port": 500, "to_port": 500}], protocol="UDP"),
+        unset_listener(port_ranges=[{"from_port": 4500, "to_port": 4500}], protocol="UDP"),
     ]
     events = []
     quota_errors = [
@@ -3184,12 +3094,7 @@ def test_listener_changes_without_a_wait_return_the_deploying_status(check_mode,
 @pytest.mark.parametrize("groups_changed", [False, True])
 def test_listener_update_reports_deploying_only_for_writes_after_the_last_wait(check_mode, groups_changed):
     # The update waits for deployment before its declared endpoint groups are reconciled.
-    current = {
-        "client_affinity": "NONE",
-        "listener_arn": "arn:listener",
-        "port_ranges": [{"from_port": 80, "to_port": 80}],
-        "protocol": "TCP",
-    }
+    current = review_listener("arn:listener", 80, 80)
     desired = dict(current, endpoint_groups=[], port_ranges=[{"from_port": 81, "to_port": 81}])
     del desired["listener_arn"]
     client = Mock()
@@ -3485,18 +3390,8 @@ def test_supplied_setting_updates_only_that_setting():
 
 
 def test_listener_update_keeps_current_client_affinity_and_returns_the_response():
-    current = {
-        "client_affinity": "SOURCE_IP",
-        "listener_arn": "arn:listener",
-        "port_ranges": [{"from_port": 80, "to_port": 80}],
-        "protocol": "TCP",
-    }
-    desired = {
-        "client_affinity": None,
-        "endpoint_groups": None,
-        "port_ranges": [{"from_port": 443, "to_port": 443}],
-        "protocol": "TCP",
-    }
+    current = review_listener("arn:listener", 80, 80, client_affinity="SOURCE_IP")
+    desired = unset_listener()
     client = Mock()
     client.update_listener.return_value = {
         "Listener": {
@@ -3523,14 +3418,7 @@ def test_listener_update_keeps_current_client_affinity_and_returns_the_response(
         Protocol="TCP",
         aws_retry=True,
     )
-    assert listeners == [
-        {
-            "client_affinity": "SOURCE_IP",
-            "listener_arn": "arn:listener",
-            "port_ranges": [{"from_port": 443, "to_port": 443}],
-            "protocol": "TCP",
-        }
-    ]
+    assert listeners == [review_listener("arn:listener", 443, 443, client_affinity="SOURCE_IP")]
 
 
 @pytest.mark.parametrize("mutated", [False, True])

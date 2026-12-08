@@ -331,7 +331,7 @@ UPDATABLE_DOCUMENT_VERSIONS = ("$DEFAULT", "$LATEST")
 def comparable_document(document):
     return {
         "content": document_content(document),
-        "document_type": document.get("DocumentType"),
+        "document_type": document["DocumentType"],
     }
 
 

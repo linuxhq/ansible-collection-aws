@@ -9,7 +9,6 @@ from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
 
 from ansible_collections.amazon.aws.plugins.module_utils.retries import RetryingBotoClientWrapper
 
-from ansible_collections.linuxhq.aws.plugins.module_utils import route53_resolver as route53_resolver_utils
 from ansible_collections.linuxhq.aws.plugins.module_utils import wait as wait_utils
 from ansible_collections.linuxhq.aws.plugins.modules import route53_resolver as plugin
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
@@ -1439,11 +1438,13 @@ def test_waited_repair_of_an_action_needed_endpoint_predicts_operational(ip_addr
             {"Ip": "192.0.2.3", "IpId": "rni-4", "SubnetId": "subnet-3", "Status": "ATTACHED"}
         )
 
+    operational["IpAddressCount"] = len(params["ip_addresses"])
+    listed = dict(endpoint_with_failed_address(), IpAddressCount=3)
     results = {}
     for check_mode in (False, True):
         client = ip_change_client()
         with (
-            patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint_with_failed_address()),
+            patch.object(plugin, "get_resolver_endpoint_by_name", return_value=listed),
             patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
             patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
             # The waiter returns the endpoint once it is OPERATIONAL; ACTION_NEEDED fails with its StatusMessage.
@@ -1459,6 +1460,7 @@ def test_waited_repair_of_an_action_needed_endpoint_predicts_operational(ip_addr
     for values in results.values():
         assert values["changed"] is True
         assert values["resolver_endpoint"]["status"] == "OPERATIONAL"
+        assert values["resolver_endpoint"]["ip_address_count"] == len(params["ip_addresses"])
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1495,23 +1497,6 @@ def test_added_address_returns_the_status_and_count_a_waited_run_returns(check_m
     assert raised.value.values["resolver_endpoint"]["status"] == "OPERATIONAL"
     if check_mode:
         assert client.mock_calls == []
-
-
-@pytest.mark.parametrize("check_mode", [False, True])
-def test_replaced_failed_address_returns_the_count_a_waited_run_rereads(check_mode):
-    listed = dict(endpoint_with_failed_address(), IpAddressCount=3)
-    waited = existing_endpoint(IpAddressCount=2)
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=listed),
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=waited),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(Mock(), FakeModule(endpoint_params(wait=True), check_mode=check_mode))
-
-    assert raised.value.values["changed"] is True
-    assert raised.value.values["resolver_endpoint"]["ip_address_count"] == 2
 
 
 @pytest.mark.parametrize("check_mode", [False, True])
@@ -1896,30 +1881,6 @@ def test_check_mode_protocol_change_keeps_the_stored_security_groups_and_auto_as
     client.update_resolver_endpoint.assert_not_called()
 
 
-@pytest.mark.parametrize("check_mode", [False, True])
-@pytest.mark.parametrize("wait", [False, True])
-def test_create_without_tags_returns_tags_only_when_waiting(check_mode, wait):
-    created = existing_endpoint()
-    created.pop("Tags")
-    module = FakeModule(endpoint_params(wait=wait), check_mode=check_mode)
-    with (
-        patch.object(plugin, "get_resolver_endpoint_by_name", return_value=None),
-        patch.object(plugin, "create_resolver_endpoint", return_value=created) as create,
-        patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(route53_resolver_utils, "query_list", return_value=[]),
-        pytest.raises(ModuleExit) as raised,
-    ):
-        plugin.ensure_present(model_mock_client("route53resolver"), module)
-
-    assert raised.value.values["changed"] is True
-    assert create.call_count == (0 if check_mode else 1)
-    endpoint = raised.value.values["resolver_endpoint"]
-    if wait:
-        assert endpoint["tags"] == {}
-    else:
-        assert "tags" not in endpoint
-
-
 # Live CreateResolverEndpoint and GetResolverEndpoint responses return these settings for a new endpoint.
 LIVE_CREATED_ENDPOINT_SETTINGS = {
     "INBOUND": {"Dns64Enabled": False, "RniEnhancedMetricsEnabled": False},
@@ -2163,6 +2124,11 @@ def test_check_mode_create_predicts_the_status_and_address_count_a_real_run_retu
         assert client.create_resolver_endpoint.call_count == (0 if check_mode else 1)
         assert wait_for_status.call_count == (1 if wait and not check_mode else 0)
         results[check_mode] = raised.value.values["resolver_endpoint"]
+        # A create without tags returns tags only when it waits.
+        if wait:
+            assert results[check_mode]["tags"] == {}
+        else:
+            assert "tags" not in results[check_mode]
 
     for field, expected in (
         ("ip_address_count", 3),

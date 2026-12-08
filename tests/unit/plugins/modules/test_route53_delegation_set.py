@@ -7,7 +7,9 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
+    documented_returns,
 )
 
 
@@ -71,6 +73,10 @@ def test_present_returns_an_existing_set_unchanged(check_mode):
 def test_module_contract():
     options = assert_module_contract(plugin)
     assert options["argument_spec"]["name"]["required"] is True
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["delegation_set"]["contains"], "route53", "DelegationSet")
 
 
 def test_absent_with_a_long_name_converges():

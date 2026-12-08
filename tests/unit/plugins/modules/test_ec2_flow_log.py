@@ -9,8 +9,10 @@ from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
     ModuleFail,
+    assert_documents_shape,
     assert_module_contract,
     assert_module_rejects,
+    documented_returns,
     sdk_error,
 )
 
@@ -84,6 +86,10 @@ def test_module_contract():
         600,
     ]
     assert options["argument_spec"]["tags"]["aliases"] == ["resource_tags"]
+
+
+def test_documented_returns_cover_the_sdk_shape():
+    assert_documents_shape(documented_returns(plugin)["flow_logs"]["contains"], "ec2", "FlowLog")
 
 
 def test_resource_ids_are_deduplicated_in_order():
@@ -1131,10 +1137,7 @@ def test_failed_later_delete_batch_reports_changed(second_response, unsuccessful
         {"Unsuccessful": [{"Error": {"Code": "Failed"}, "ResourceId": "fl-0"}]},
         second_response,
     ]
-    with (
-        patch.object(plugin, "require_client_methods"),
-        pytest.raises(ModuleFail) as raised,
-    ):
+    with pytest.raises(ModuleFail) as raised:
         plugin.delete_flow_logs(client, FakeModule({}), [f"fl-{index}" for index in range(101)])
 
     assert raised.value.values["changed"] is True
@@ -1214,7 +1217,6 @@ def test_failed_retry_after_not_found_reports_earlier_deletes_as_changed():
         sdk_error(),
     ]
     with (
-        patch.object(plugin, "require_client_methods"),
         patch.object(plugin, "query_list", return_value=[{"FlowLogId": "fl-100"}]) as query,
         pytest.raises(ModuleFail) as raised,
     ):
