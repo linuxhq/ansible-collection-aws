@@ -342,8 +342,8 @@ Breaking Changes / Porting Guide
 - ssm_document_info - ``content`` is returned exactly as AWS stores it instead of with snake_case schema fields.
 - ssm_document_info role - ``ssm_document_info_filters`` defaults to the ``Owner`` filter ``Self`` instead of listing every document visible to the account, including several hundred AWS-owned documents.
 
-Removed Features (previously deprecated)
-----------------------------------------
+Removed Features
+----------------
 
 - ses_identity_tokens_info - remove the module. It called ``VerifyDomainDkim`` and ``VerifyDomainIdentity``, which create or re-verify the SES identity, while reporting no change. Use ``linuxhq.aws.ses_identity_info`` to read DKIM tokens and ``linuxhq.aws.ses_identity_dkim`` to enable Easy DKIM.
 

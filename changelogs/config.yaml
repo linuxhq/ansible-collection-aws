@@ -19,7 +19,7 @@ sections:
   - - deprecated_features
     - Deprecated Features
   - - removed_features
-    - Removed Features (previously deprecated)
+    - Removed Features
   - - security_fixes
     - Security Fixes
   - - bugfixes
