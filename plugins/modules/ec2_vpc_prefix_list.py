@@ -221,11 +221,11 @@ prefix_list:
       type: str
     tags:
       description: The prefix list tags.
-      returned: when available
+      returned: always
       type: dict
     version:
       description: The version of the prefix list.
-      returned: when returned by EC2
+      returned: when the prefix list exists
       type: int
       sample: 1
 prefix_list_id:

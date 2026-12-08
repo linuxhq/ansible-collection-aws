@@ -1055,8 +1055,8 @@ def find_connections(client, module, connection_id=None, changed=False):
         )
 
     matches = []
-    for item in response.get("VpnConnections", []):
-        if item.get("State") == "deleted":
+    for item in response["VpnConnections"]:
+        if item["State"] == "deleted":
             continue
 
         matches.append(item)
@@ -1069,7 +1069,7 @@ def find_connections(client, module, connection_id=None, changed=False):
             if boto3_tag_list_to_ansible_dict(match.get("Tags", [])).get("Name") == module.params["name"]
         ]
         # A deleting connection keeps its name until it is deleted; a replacement with the same name is the match.
-        active = [match for match in matches if match.get("State") != "deleting"]
+        active = [match for match in matches if match["State"] != "deleting"]
         if active:
             matches = active
         elif module.params["state"] == "absent":

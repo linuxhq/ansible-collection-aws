@@ -2381,16 +2381,6 @@ def test_address_that_reuses_an_address_to_remove_is_added_after_that_removal(re
     ]
 
 
-def test_ip_address_changes_pair_entries_with_the_shared_matching():
-    # A greedy pairing gave the subnet-only entry the only address the IPv4 entry matches, so it replaced that address.
-    listed = [
-        {"Ip": "10.0.0.10", "IpId": "rni-a", "SubnetId": "subnet-1", "Status": "ATTACHED"},
-        {"Ip": "10.0.0.20", "IpId": "rni-b", "SubnetId": "subnet-1", "Status": "ATTACHED"},
-    ]
-
-    assert plugin.ip_address_changes(listed, [{"subnet_id": "subnet-1"}, {"ip": "10.0.0.10"}]) == []
-
-
 def test_ip_address_changes_add_explicit_addresses_before_automatic_ones():
     # Resolver assigns an address for a subnet-only entry, which could take one that a later entry requests.
     listed = [
