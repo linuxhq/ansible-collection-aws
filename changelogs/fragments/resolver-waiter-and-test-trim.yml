@@ -1,6 +1,0 @@
----
-trivial:
-  - ec2_vpc_prefix_list - read the compared prefix list fields directly.
-  - ec2_vpc_vpn - read connection tags with a default and check empty selectors in one loop.
-  - route53_resolver - use one waiter model for operational and settled endpoint waits.
-  - Merge or remove duplicate unit tests.

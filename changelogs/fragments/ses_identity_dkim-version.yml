@@ -1,4 +1,0 @@
----
-trivial:
-  - ses_identity_dkim - set ``version_added`` to the 2.6.0 release.
-...

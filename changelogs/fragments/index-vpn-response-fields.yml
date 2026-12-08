@@ -1,7 +1,0 @@
----
-trivial:
-  - ec2_vpc_vpn - index the ``VpnConnections`` list and connection ``State`` that ``DescribeVpnConnections`` always
-    returns.
-  - ec2_vpc_prefix_list - document ``prefix_list.tags`` as always returned and ``prefix_list.version`` as returned
-    when the prefix list exists.
-  - route53_resolver - remove a unit test for an IP address entry without the required ``subnet_id``.
