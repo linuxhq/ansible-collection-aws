@@ -1,4 +1,0 @@
----
-trivial:
-  - global_accelerator - build endpoint group requests with ``scrub_none_parameters`` and convert listeners with
-    ``boto3_resource_list_to_ansible_dict``.

@@ -1,9 +1,0 @@
----
-trivial:
-  - ec2_transit_gateway_route_table_info - index the ``Routes`` list that ``SearchTransitGatewayRoutes`` always
-    returns.
-  - ec2_vpc_prefix_list_info - index the ``Entries`` list that ``GetManagedPrefixListEntries`` always returns.
-  - route53_resolver - index the endpoint ``IpAddresses`` and ``Tags`` that the module always lists.
-  - route53_resolver_rule - index the rule ``Tags`` that the module always lists.
-  - route53_resolver_rule_associate - index the listed association ``Id``.
-  - route53_resolver_rule_info - index the listed rule ``Id``.
