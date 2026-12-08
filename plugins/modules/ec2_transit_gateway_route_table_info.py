@@ -285,7 +285,7 @@ def main():
                     msg=f"Unable to search EC2 transit gateway routes in route table {transit_gateway_route_table_id}",
                 )
 
-            route_table["Routes"] = sorted(response.get("Routes", []), key=route_sort_key)
+            route_table["Routes"] = sorted(response["Routes"], key=route_sort_key)
 
         route_tables_with_routes.append(route_table)
 

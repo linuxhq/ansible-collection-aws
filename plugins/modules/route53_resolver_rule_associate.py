@@ -281,9 +281,7 @@ def ensure_present(client, module, deadline=None):
         if module.check_mode:
             association = None
         else:
-            wait_for_resolver_rule_association_status(
-                client, module, association.get("Id"), "deleted", deadline=deadline
-            )
+            wait_for_resolver_rule_association_status(client, module, association["Id"], "deleted", deadline=deadline)
             return ensure_present(client, module, deadline=deadline)
 
     # An omitted name keeps the current name instead of replacing the association.
@@ -302,7 +300,7 @@ def ensure_present(client, module, deadline=None):
     ):
         if not module.check_mode:
             wait_for_resolver_rule_association_status(
-                client, module, association.get("Id"), "complete", allow_failed=True, deadline=deadline
+                client, module, association["Id"], "complete", allow_failed=True, deadline=deadline
             )
             return ensure_present(client, module, deadline=deadline)
 
@@ -311,7 +309,7 @@ def ensure_present(client, module, deadline=None):
 
     if changed and not module.check_mode:
         if association is not None:
-            resolver_rule_association_id = association.get("Id")
+            resolver_rule_association_id = association["Id"]
 
             try:
                 client.disassociate_resolver_rule(

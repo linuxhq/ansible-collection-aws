@@ -583,7 +583,7 @@ def test_matching_endpoint_is_unchanged(
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=current),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", side_effect=lambda *args, **kwargs: args[2]),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: dict(args[2], Tags=[])),
         pytest.raises(ModuleExit) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -738,7 +738,7 @@ def test_waited_endpoint_is_enriched_before_ip_reconciliation():
     client.update_resolver_endpoint.return_value = {"ResolverEndpoint": updated}
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=current),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: dict(args[2], Tags=[])),
         patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=waited),
         patch.object(
             plugin,
@@ -787,7 +787,7 @@ def test_immutable_changes_never_mutate_endpoint(check_mode, field, value):
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", return_value=endpoint),
-        patch.object(plugin, "resolver_resource_with_tags", return_value=endpoint),
+        patch.object(plugin, "resolver_resource_with_tags", return_value=dict(endpoint, Tags=[])),
         pytest.raises(ModuleFail) as raised,
     ):
         plugin.ensure_present(client, module)
@@ -825,7 +825,7 @@ def test_unresolved_update_never_replaces_endpoint(wait):
     with (
         patch.object(plugin, "get_resolver_endpoint_by_name", return_value=endpoint),
         patch.object(plugin, "resolver_endpoint_with_ip_addresses", return_value=endpoint),
-        patch.object(plugin, "resolver_resource_with_tags", return_value=endpoint),
+        patch.object(plugin, "resolver_resource_with_tags", return_value=dict(endpoint, Tags=[])),
         patch.object(plugin, "wait_for_resolver_endpoint_status", return_value=endpoint),
         patch.object(plugin, "reconcile_resolver_endpoint_ip_addresses", return_value=endpoint),
         pytest.raises(ModuleFail) as raised,

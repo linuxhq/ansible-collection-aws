@@ -468,7 +468,7 @@ def test_update_mismatch_preserves_rule(wait):
     client = Mock(update_resolver_rule=Mock(return_value={"ResolverRule": current}))
     with (
         patch.object(plugin, "get_resolver_rule_by_name", return_value=current),
-        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: args[2]),
+        patch.object(plugin, "resolver_resource_with_tags", side_effect=lambda *args, **kwargs: dict(args[2], Tags=[])),
         patch.object(plugin, "wait_for_resolver_rule_status", return_value=current),
         pytest.raises(ModuleFail) as raised,
     ):

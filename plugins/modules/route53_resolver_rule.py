@@ -505,7 +505,7 @@ def ensure_present(client, module, deadline=None):
             rule = resolver_resource_with_tags(client, module, rule, "rule")
 
     # Updates do not change tags, so later reads reuse these.
-    current_tags = (rule or {}).get("Tags", [])
+    current_tags = rule["Tags"] if rule else []
     current = comparable_rule(rule)
     failed = (rule or {}).get("Status") == "FAILED"
     # A FAILED rule is repaired by sending the desired configuration again.
