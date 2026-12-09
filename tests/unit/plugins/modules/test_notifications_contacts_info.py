@@ -7,6 +7,7 @@ from ansible_collections.linuxhq.aws.plugins.modules import notifications_contac
 from ansible_collections.linuxhq.aws.tests.unit.plugins.modules.utils import (
     FakeModule,
     ModuleExit,
+    ModuleFail,
     assert_module_contract,
 )
 
@@ -52,7 +53,7 @@ def test_list_requires_pagination_parameters():
     module = FakeModule({"arn": None}, client=client)
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "query_list", return_value=[]),
+        patch.object(plugin, "paginated_query_with_retries", return_value={"emailContacts": []}) as query,
         patch.object(plugin, "require_client_methods") as require,
         pytest.raises(ModuleExit),
     ):
@@ -64,6 +65,41 @@ def test_list_requires_pagination_parameters():
         "NotificationsContacts",
         {"list_email_contacts": ("nextToken",)},
     )
+    query.assert_called_once_with(client, "list_email_contacts", retry_decorator=plugin.CONTACTS_RETRY)
+
+
+def test_list_failure_names_the_operation():
+    error = ClientError({"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "ListEmailContacts")
+    module = FakeModule({"arn": None}, client=Mock())
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "paginated_query_with_retries", side_effect=error),
+        patch.object(plugin, "require_client_methods"),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.main()
+
+    assert raised.value.values["msg"] == "Unable to list AWS Notifications contacts"
+
+
+def test_client_retry_retries_throttling():
+    module = FakeModule({"arn": None})
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "paginated_query_with_retries", return_value={"emailContacts": []}),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(module, "client", return_value=Mock()) as client,
+        pytest.raises(ModuleExit),
+    ):
+        plugin.main()
+
+    decorator = client.call_args.kwargs["retry_decorator"]
+    error = ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, "GetEmailContact")
+    operation = Mock(side_effect=[error, {}])
+    with patch("time.sleep"):
+        assert decorator(operation)() == {}
+
+    assert operation.call_count == 2
 
 
 def test_missing_contact_arn_returns_an_empty_list():
@@ -99,7 +135,7 @@ def test_contact_deleted_before_its_tags_are_listed_is_dropped():
     }
     with (
         patch.object(plugin, "AnsibleAWSModule", return_value=module),
-        patch.object(plugin, "query_list", return_value=[contact]),
+        patch.object(plugin, "paginated_query_with_retries", return_value={"emailContacts": [contact]}),
         patch.object(plugin, "require_client_methods"),
         pytest.raises(ModuleExit) as raised,
     ):

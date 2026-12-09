@@ -4,6 +4,20 @@ linuxhq.aws Release Notes
 
 .. contents:: Topics
 
+v2.6.1
+======
+
+Release Summary
+---------------
+
+Bugfix release that retries throttled AWS User Notifications Contacts calls.
+
+Bugfixes
+--------
+
+- notifications_contacts - retry AWS User Notifications Contacts calls that fail with ThrottlingException.
+- notifications_contacts_info - retry AWS User Notifications Contacts calls that fail with ThrottlingException.
+
 v2.6.0
 ======
 

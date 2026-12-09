@@ -85,18 +85,18 @@ except ImportError:
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
     is_boto3_error_code,
+    paginated_query_with_retries,
 )
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
-from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
 from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
     boto3_resource_list_to_ansible_dict,
 )
 
-from ansible_collections.linuxhq.aws.plugins.module_utils.notifications import list_contact_tags
-from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
-    query_list,
-    require_client_methods,
+from ansible_collections.linuxhq.aws.plugins.module_utils.notifications import (
+    CONTACTS_RETRY,
+    list_contact_tags,
 )
+from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import require_client_methods
 
 
 def main():
@@ -106,7 +106,7 @@ def main():
         },
         supports_check_mode=True,
     )
-    client = module.client("notificationscontacts", retry_decorator=AWSRetry.jittered_backoff())
+    client = module.client("notificationscontacts", retry_decorator=CONTACTS_RETRY)
 
     arn = module.params["arn"]
     if arn:
@@ -122,13 +122,12 @@ def main():
             )
     else:
         require_client_methods(module, client, "NotificationsContacts", {"list_email_contacts": ("nextToken",)})
-        email_contacts = query_list(
-            module,
-            client,
-            "list_email_contacts",
-            "emailContacts",
-            "Unable to list AWS Notifications contacts",
-        )
+        try:
+            email_contacts = paginated_query_with_retries(
+                client, "list_email_contacts", retry_decorator=CONTACTS_RETRY
+            )["emailContacts"]
+        except (BotoCoreError, ClientError) as e:
+            module.fail_json_aws(e, msg="Unable to list AWS Notifications contacts")
 
     if email_contacts:
         require_client_methods(

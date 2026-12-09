@@ -43,13 +43,22 @@ def test_contact_is_found_by_its_exact_address(found):
     if found:
         contacts.append({"address": "ops@example.com", "arn": "arn:ops"})
 
-    with patch.object(plugin, "query_list", return_value=contacts) as query:
+    with patch.object(plugin, "paginated_query_with_retries", return_value={"emailContacts": contacts}) as query:
         contact = plugin.get_contact_by_address(client, module)
 
     assert contact == ({"address": "ops@example.com", "arn": "arn:ops"} if found else None)
-    query.assert_called_once_with(
-        module, client, "list_email_contacts", "emailContacts", "Unable to list AWS Notifications contacts"
-    )
+    query.assert_called_once_with(client, "list_email_contacts", retry_decorator=plugin.CONTACTS_RETRY)
+
+
+def test_contact_list_failure_names_the_operation():
+    error = plugin.ClientError({"Error": {"Code": "AccessDeniedException", "Message": "denied"}}, "ListEmailContacts")
+    with (
+        patch.object(plugin, "paginated_query_with_retries", side_effect=error),
+        pytest.raises(ModuleFail) as raised,
+    ):
+        plugin.get_contact_by_address(Mock(), FakeModule({"email_address": "ops@example.com"}))
+
+    assert raised.value.values["msg"] == "Unable to list AWS Notifications contacts"
 
 
 @pytest.mark.parametrize(
@@ -70,13 +79,14 @@ def test_absent_deletes_nothing_when_missing_or_in_check_mode(contact, check_mod
     assert client.mock_calls == []
 
 
-def test_delete_retries_conflicts():
+@pytest.mark.parametrize("code", ["ConflictException", "ThrottlingException"])
+def test_delete_retries_transient_errors(code):
     calls = []
 
     def delete(**kwargs):
         calls.append(kwargs)
         if len(calls) == 1:
-            raise plugin.ClientError({"Error": {"Code": "ConflictException", "Message": "busy"}}, "DeleteEmailContact")
+            raise plugin.ClientError({"Error": {"Code": code, "Message": "busy"}}, "DeleteEmailContact")
 
         return {}
 
@@ -110,6 +120,25 @@ def test_client_retry_does_not_retry_create_conflicts():
         decorator(operation)()
 
     assert operation.call_count == 1
+
+
+def test_client_retry_retries_throttling():
+    module = FakeModule({"email_address": "ops@example.com", "name": None, "state": "absent", "tags": None})
+    with (
+        patch.object(plugin, "AnsibleAWSModule", return_value=module),
+        patch.object(plugin, "require_client_methods"),
+        patch.object(plugin, "ensure_absent"),
+        patch.object(module, "client", return_value=Mock()) as client,
+    ):
+        plugin.main()
+
+    decorator = client.call_args.kwargs["retry_decorator"]
+    error = plugin.ClientError({"Error": {"Code": "ThrottlingException", "Message": "slow down"}}, "TagResource")
+    operation = Mock(side_effect=[error, {}])
+    with patch("time.sleep"):
+        assert decorator(operation)() == {}
+
+    assert operation.call_count == 2
 
 
 def test_module_contract():
