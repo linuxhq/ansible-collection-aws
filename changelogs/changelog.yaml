@@ -4787,3 +4787,15 @@ releases:
       name: ses_identity_dkim
       namespace: ''
     release_date: '2026-12-08'
+  2.6.1:
+    changes:
+      bugfixes:
+      - notifications_contacts - retry AWS User Notifications Contacts calls that
+        fail with ThrottlingException.
+      - notifications_contacts_info - retry AWS User Notifications Contacts calls
+        that fail with ThrottlingException.
+      release_summary: Bugfix release that retries throttled AWS User Notifications
+        Contacts calls.
+    fragments:
+    - notifications-contacts-throttling-retry.yml
+    release_date: '2026-12-09'

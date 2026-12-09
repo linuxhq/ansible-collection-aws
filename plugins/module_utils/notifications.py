@@ -7,6 +7,11 @@ except ImportError:
     pass
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import is_boto3_error_code
+from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
+
+# Every User Notifications Contacts operation reports throttling as ThrottlingException, which AWSRetry does not
+# retry by default.
+CONTACTS_RETRY = AWSRetry.jittered_backoff(catch_extra_error_codes=["ThrottlingException"])
 
 
 def list_contact_tags(client, module, contact_arn, missing_ok=False):

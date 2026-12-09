@@ -116,6 +116,7 @@ except ImportError:
 
 from ansible_collections.amazon.aws.plugins.module_utils.botocore import (
     is_boto3_error_code,
+    paginated_query_with_retries,
 )
 from ansible_collections.amazon.aws.plugins.module_utils.modules import AnsibleAWSModule
 from ansible_collections.amazon.aws.plugins.module_utils.retries import AWSRetry
@@ -124,11 +125,11 @@ from ansible_collections.amazon.aws.plugins.module_utils.transformation import (
     boto3_resource_to_ansible_dict,
 )
 
-from ansible_collections.linuxhq.aws.plugins.module_utils.notifications import list_contact_tags
-from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import (
-    query_list,
-    require_client_methods,
+from ansible_collections.linuxhq.aws.plugins.module_utils.notifications import (
+    CONTACTS_RETRY,
+    list_contact_tags,
 )
+from ansible_collections.linuxhq.aws.plugins.module_utils.sdk import require_client_methods
 from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
     require_no_reserved_tag_keys,
     require_resulting_tag_limit,
@@ -138,19 +139,18 @@ from ansible_collections.linuxhq.aws.plugins.module_utils.tags import (
 
 # Of the calls this module makes, only DeleteEmailContact models a transient ConflictException;
 # CreateEmailContact raises it for a real conflict, which must not be retried.
-DELETE_RETRY = AWSRetry.jittered_backoff(catch_extra_error_codes=["ConflictException"])
+DELETE_RETRY = AWSRetry.jittered_backoff(catch_extra_error_codes=["ConflictException", "ThrottlingException"])
 
 
 def get_contact_by_address(client, module):
     email_address = module.params["email_address"]
 
-    contacts = query_list(
-        module,
-        client,
-        "list_email_contacts",
-        "emailContacts",
-        "Unable to list AWS Notifications contacts",
-    )
+    try:
+        contacts = paginated_query_with_retries(client, "list_email_contacts", retry_decorator=CONTACTS_RETRY)[
+            "emailContacts"
+        ]
+    except (BotoCoreError, ClientError) as e:
+        module.fail_json_aws(e, msg="Unable to list AWS Notifications contacts")
 
     for contact in contacts:
         if contact["address"] == email_address:
@@ -356,7 +356,7 @@ def main():
     require_valid_tags(module, module.params["tags"] if state == "present" else None, 50, restricted_characters=True)
     client = module.client(
         "notificationscontacts",
-        retry_decorator=AWSRetry.jittered_backoff(),
+        retry_decorator=CONTACTS_RETRY,
     )
     require_client_methods(
         module,
