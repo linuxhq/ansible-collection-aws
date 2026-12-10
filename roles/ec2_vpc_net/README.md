@@ -38,5 +38,3 @@ None
               cidr_block: 10.2.0.0/16
             - name: molecule-03
               cidr_block: 10.3.0.0/16
-            - name: molecule-04
-              cidr_block: 10.4.0.0/16

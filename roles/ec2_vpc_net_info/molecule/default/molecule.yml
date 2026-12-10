@@ -14,6 +14,4 @@ provisioner:
             cidr_block: 10.2.0.0/16
           - name: molecule-ec2-vpc-net-info-03
             cidr_block: 10.3.0.0/16
-          - name: molecule-ec2-vpc-net-info-04
-            cidr_block: 10.4.0.0/16
 ...

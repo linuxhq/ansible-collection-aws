@@ -4799,3 +4799,10 @@ releases:
     fragments:
     - notifications-contacts-throttling-retry.yml
     release_date: '2026-12-09'
+  2.6.2:
+    changes:
+      release_summary: Patch release that fits the ec2_vpc_net Molecule scenarios
+        within the default VPC quota and extends ec2_vpc_vpn Molecule wait timeouts.
+    fragments:
+    - molecule-vpc-quota.yml
+    release_date: '2026-12-10'
