@@ -4,6 +4,14 @@ linuxhq.aws Release Notes
 
 .. contents:: Topics
 
+v2.6.2
+======
+
+Release Summary
+---------------
+
+Patch release that fits the ec2_vpc_net Molecule scenarios within the default VPC quota and extends ec2_vpc_vpn Molecule wait timeouts.
+
 v2.6.1
 ======
 
