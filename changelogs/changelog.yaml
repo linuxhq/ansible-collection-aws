@@ -4806,3 +4806,33 @@ releases:
     fragments:
     - molecule-vpc-quota.yml
     release_date: '2026-12-10'
+  2.7.0:
+    changes:
+      minor_changes:
+      - transfer_server - add a module and role to create, update, tag, and delete
+        AWS Transfer Family servers, attaching Elastic IPs to a server that has none.
+      - transfer_server_info - add a module and role to gather information about AWS
+        Transfer Family servers.
+      - transfer_user - add a module to create, update, tag, and delete AWS Transfer
+        Family users and their SSH public keys, and a role that also manages each
+        user's IAM role, limited to the user's folder in a bucket.
+      - transfer_user_info - add a module and role to gather information about AWS
+        Transfer Family users.
+      release_summary: Minor release that adds AWS Transfer Family server and user
+        modules and roles.
+    fragments:
+    - transfer-family.yml
+    modules:
+    - description: Manage AWS Transfer Family servers
+      name: transfer_server
+      namespace: ''
+    - description: Gather information about AWS Transfer Family servers
+      name: transfer_server_info
+      namespace: ''
+    - description: Manage AWS Transfer Family users
+      name: transfer_user
+      namespace: ''
+    - description: Gather information about AWS Transfer Family users
+      name: transfer_user_info
+      namespace: ''
+    release_date: '2026-12-15'

@@ -1,0 +1,12 @@
+---
+- name: Converge
+  hosts: all
+
+  roles:
+    - aws_caller_info
+
+    - role: transfer_user
+      transfer_user_list: []
+
+    - transfer_user
+...

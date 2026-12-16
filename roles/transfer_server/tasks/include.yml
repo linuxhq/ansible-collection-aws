@@ -1,0 +1,57 @@
+---
+- name: Ensure aws transfer family servers are managed
+  tags:
+    - transfer_server
+  linuxhq.aws.transfer_server:
+    certificate: "{{ _server.certificate | d(omit) }}"
+    domain: "{{ _server.domain | d(omit) }}"
+    endpoint_details: "{{ _server.endpoint_details | d(omit) }}"
+    endpoint_type: "{{ _server.endpoint_type | d(omit) }}"
+    identity_provider_details: "{{ _server.identity_provider_details | d(omit) }}"
+    identity_provider_type: "{{ _server.identity_provider_type | d(omit) }}"
+    logging_role: "{{ _server.logging_role | d(omit) }}"
+    name: "{{ _server.name }}"
+    post_authentication_login_banner: "{{ _server.post_authentication_login_banner | d(omit) }}"
+    pre_authentication_login_banner: "{{ _server.pre_authentication_login_banner | d(omit) }}"
+    protocols: "{{ _server.protocols | d(omit) }}"
+    purge_tags: "{{ _server.purge_tags | d(true) }}"
+    security_policy_name: "{{ _server.security_policy_name | d(omit) }}"
+    state: "{{ _server.state | d('present') }}"
+    tags: "{{ _server.tags | d(omit) }}"
+    validate_certs: true
+    wait: "{{ _server.wait | d(omit) }}"
+    wait_delay: "{{ _server.wait_delay | d(omit) }}"
+    wait_timeout: "{{ _server.wait_timeout | d(omit) }}"
+  register: __transfer_server_result
+  loop: "{{ __transfer_server_list }}"
+  loop_control:
+    label: "{{ _server.name | d(none) }}"
+    loop_var: _server
+  async:
+    "{{ ansible_check_mode |
+        ternary(0, transfer_server_async) }}"
+  poll: "{{ transfer_server_poll }}"
+  when:
+    - _server.name is defined
+  changed_when:
+    - __transfer_server_result.changed | bool
+    - __transfer_server_result.finished | d(true) | bool
+
+- name: Ensure managed aws transfer family server jobs are complete
+  tags:
+    - transfer_server
+  ansible.builtin.async_status:
+    jid: "{{ _jid.ansible_job_id }}"
+  register: __transfer_server_status
+  loop: "{{ __transfer_server_result.results }}"
+  loop_control:
+    label: "{{ _jid._server.name | d(none) }}"
+    loop_var: _jid
+  delay: "{{ transfer_server_delay }}"
+  retries: "{{ transfer_server_retries }}"
+  when:
+    - _jid.ansible_job_id is defined
+    - not _jid.finished | d(false) | bool
+  until:
+    - __transfer_server_status.finished | bool
+...

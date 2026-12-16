@@ -70,6 +70,10 @@ action_groups:
     - ssm_document
     - ssm_instance_info
     - ssm_send_command
+    - transfer_server_info
+    - transfer_server
+    - transfer_user_info
+    - transfer_user
     - wafv2_ip_set_info
     - wafv2_web_acl_info
     - wafv2_web_acl_logging

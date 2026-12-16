@@ -1,0 +1,33 @@
+---
+- name: Cleanup
+  hosts: all
+
+  roles:
+    - aws_caller_info
+    - s3_bucket_info
+    - transfer_server_info
+
+  tasks:
+    - name: Ensure inventory lists are formatted
+      ansible.builtin.set_fact:
+        s3_bucket_list:
+          "{{ s3_bucket_list |
+              map('combine', {'state': 'absent'}) }}"
+        transfer_server_list:
+          "{{ transfer_server_list |
+              map('combine', {'state': 'absent'}) }}"
+        transfer_user_list:
+          "{{ transfer_user_list |
+              map('combine', {'state': 'absent'}) }}"
+
+    - name: Ensure roles are included
+      ansible.builtin.include_role:
+        name: "{{ _cleanup }}"
+      loop:
+        - transfer_user
+        - transfer_server
+        - s3_bucket
+      loop_control:
+        label: "{{ _cleanup }}"
+        loop_var: _cleanup
+...

@@ -1,0 +1,26 @@
+---
+dependencies:
+  - role: s3_bucket_info
+    tags: transfer_user
+  - role: transfer_server_info
+    tags: transfer_user
+galaxy_info:
+  role_name: transfer_user
+  author: Taylor Kimball
+  description: Manage aws transfer family users
+  license: GPL-3.0-or-later
+  min_ansible_version: 2.18.0
+  namespace: linuxhq
+  platforms:
+    - name: GenericLinux
+      versions:
+        - all
+    - name: macOS
+      versions:
+        - all
+  galaxy_tags:
+    - amazon
+    - aws
+    - sftp
+    - transfer
+...

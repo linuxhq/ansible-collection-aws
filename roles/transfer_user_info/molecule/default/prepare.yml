@@ -1,0 +1,10 @@
+---
+- name: Prepare
+  hosts: all
+
+  roles:
+    - aws_caller_info
+    - s3_bucket
+    - transfer_server
+    - transfer_user
+...

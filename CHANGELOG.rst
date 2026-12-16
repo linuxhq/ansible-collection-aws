@@ -4,6 +4,30 @@ linuxhq.aws Release Notes
 
 .. contents:: Topics
 
+v2.7.0
+======
+
+Release Summary
+---------------
+
+Minor release that adds AWS Transfer Family server and user modules and roles.
+
+Minor Changes
+-------------
+
+- transfer_server - add a module and role to create, update, tag, and delete AWS Transfer Family servers, attaching Elastic IPs to a server that has none.
+- transfer_server_info - add a module and role to gather information about AWS Transfer Family servers.
+- transfer_user - add a module to create, update, tag, and delete AWS Transfer Family users and their SSH public keys, and a role that also manages each user's IAM role, limited to the user's folder in a bucket.
+- transfer_user_info - add a module and role to gather information about AWS Transfer Family users.
+
+New Modules
+-----------
+
+- transfer_server - Manage AWS Transfer Family servers
+- transfer_server_info - Gather information about AWS Transfer Family servers
+- transfer_user - Manage AWS Transfer Family users
+- transfer_user_info - Gather information about AWS Transfer Family users
+
 v2.6.2
 ======
 

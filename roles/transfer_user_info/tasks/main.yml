@@ -1,0 +1,28 @@
+---
+- name: Ensure information about aws transfer family users is gathered
+  tags:
+    - transfer_user_info
+  linuxhq.aws.transfer_user_info:
+    server_id: "{{ transfer_user_info_server_id }}"
+    user_name: "{{ omit if transfer_user_info_user_name is none else transfer_user_info_user_name }}"
+    validate_certs: true
+  register: __transfer_user_info_query
+  when:
+    - transfer_user_info_server_id is not none
+
+- name: Ensure list of aws transfer family users is generated
+  tags:
+    - transfer_user_info
+  ansible.builtin.set_fact:
+    _transfer_user_info_list:
+      "{{ __transfer_user_info_query.users | d([]) }}"
+
+- name: Ensure dict of aws transfer family users is generated
+  tags:
+    - transfer_user_info
+  ansible.builtin.set_fact:
+    _transfer_user_info_dict:
+      "{{ dict(_transfer_user_info_list |
+               map(attribute='user_name') |
+               zip(_transfer_user_info_list)) }}"
+...

@@ -1,0 +1,16 @@
+---
+- name: Ensure aws transfer family servers are batched
+  tags:
+    - transfer_server
+  ansible.builtin.include_tasks:
+    apply:
+      tags:
+        - transfer_server
+    file: include.yml
+  loop:
+    "{{ transfer_server_list |
+        batch(transfer_server_batch) }}"
+  loop_control:
+    label: "{{ __transfer_server_list | length }}"
+    loop_var: __transfer_server_list
+...

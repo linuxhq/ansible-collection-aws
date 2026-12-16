@@ -1,0 +1,62 @@
+---
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        ec2_eip_list:
+          - name: molecule-transfer-server-a
+
+        ec2_security_group_list:
+          - vpc_id: "{{ _ec2_vpc_net_info_dict['molecule-transfer-server'].id | d(omit) }}"
+            security_groups:
+              - name: molecule-transfer-server
+                rules:
+                  - cidr_ip: 192.0.2.0/24
+                    ports:
+                      - 22
+                    proto: tcp
+              - name: molecule-transfer-server-b
+
+        ec2_vpc_igw_list:
+          - name: molecule-transfer-server
+            vpc_id: "{{ _ec2_vpc_net_info_dict['molecule-transfer-server'].id | d(omit) }}"
+
+        ec2_vpc_net_list:
+          - name: molecule-transfer-server
+            cidr_block: 10.0.0.0/16
+
+        ec2_vpc_route_table_list:
+          - vpc_id: "{{ _ec2_vpc_net_info_dict['molecule-transfer-server'].id | d(omit) }}"
+            route_tables:
+              - name: molecule-transfer-server
+                routes:
+                  - dest: '0.0.0.0/0'
+                    gateway_id: igw
+                subnets:
+                  - "{{ _ec2_vpc_subnet_info_dict['molecule-transfer-server-a'].id |
+                        d(omit) }}"
+
+        ec2_vpc_subnet_list:
+          - vpc_id: "{{ _ec2_vpc_net_info_dict['molecule-transfer-server'].id | d(omit) }}"
+            subnets:
+              - name: molecule-transfer-server-a
+                az: us-east-1a
+                cidr: "{{ ec2_vpc_net_list.0.cidr_block |
+                          ansible.utils.ipsubnet(24,0) }}"
+
+        transfer_server_list:
+          - name: molecule-transfer-server
+            endpoint_details:
+              address_allocation_ids:
+                - "{{ _ec2_eip_info_dict['molecule-transfer-server-a'].allocation_id | d(omit) }}"
+              security_group_ids:
+                - "{{ _ec2_security_group_info_dict['molecule-transfer-server'].group_id | d(omit) }}"
+              subnet_ids:
+                - "{{ _ec2_vpc_subnet_info_dict['molecule-transfer-server-a'].id | d(omit) }}"
+              vpc_id: "{{ _ec2_vpc_net_info_dict['molecule-transfer-server'].id | d(omit) }}"
+            endpoint_type: VPC
+            identity_provider_type: SERVICE_MANAGED
+            pre_authentication_login_banner: Molecule test server.
+            protocols:
+              - SFTP
+...

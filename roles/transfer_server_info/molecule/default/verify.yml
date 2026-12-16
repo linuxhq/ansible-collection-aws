@@ -1,0 +1,44 @@
+---
+- name: Verify
+  hosts: all
+
+  roles:
+    - transfer_server_info
+
+  post_tasks:
+    - name: Ensure info is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_server_info_dict['molecule-transfer-server-info'].server_id is match('s-')
+          - _transfer_server_info_dict['molecule-transfer-server-info'].arn is defined
+          - _transfer_server_info_dict['molecule-transfer-server-info'].endpoint_type == 'PUBLIC'
+          - _transfer_server_info_dict['molecule-transfer-server-info'].protocols == ['SFTP']
+          - _transfer_server_info_dict['molecule-transfer-server-info'].tags ==
+              dict(Name='molecule-transfer-server-info')
+
+    - name: Ensure one server is gathered by id
+      ansible.builtin.include_role:
+        name: transfer_server_info
+      vars:
+        transfer_server_info_server_id:
+          "{{ _transfer_server_info_dict['molecule-transfer-server-info'].server_id }}"
+
+    - name: Ensure info by id is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_server_info_list | length == 1
+          - _transfer_server_info_list.0.tags.Name == 'molecule-transfer-server-info'
+          - _transfer_server_info_dict.keys() | list == ['molecule-transfer-server-info']
+
+    - name: Ensure a missing server is gathered by id
+      ansible.builtin.include_role:
+        name: transfer_server_info
+      vars:
+        transfer_server_info_server_id: s-00000000000000000
+
+    - name: Ensure info for a missing server is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_server_info_list == []
+          - _transfer_server_info_dict == {}
+...
