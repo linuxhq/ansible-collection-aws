@@ -1,0 +1,12 @@
+---
+- name: Converge
+  hosts: all
+
+  roles:
+    - transfer_user_info
+
+    - transfer_server_info
+
+    - role: transfer_user_info
+      transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user-info'].server_id }}"
+...

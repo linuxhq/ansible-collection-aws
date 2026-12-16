@@ -1,0 +1,165 @@
+---
+- name: Ensure aws transfer family user caller information is gathered
+  tags:
+    - transfer_user
+  amazon.aws.aws_caller_info:
+    validate_certs: true
+  register: __transfer_user_caller_info
+
+- name: Ensure aws transfer family user caller strings are generated
+  tags:
+    - transfer_user
+  ansible.builtin.set_fact:
+    __transfer_user_account:
+      "{{ __transfer_user_caller_info.account }}"
+    __transfer_user_partition:
+      "{{ __transfer_user_caller_info.arn.split(':')[1] }}"
+
+- name: Ensure aws transfer family user iam roles are present
+  tags:
+    - transfer_user
+  amazon.aws.iam_role:
+    assume_role_policy_document:
+      Version: '2012-10-17'
+      Statement:
+        - Effect: Allow
+          Principal:
+            Service: transfer.amazonaws.com
+          Action: sts:AssumeRole
+          Condition:
+            StringEquals:
+              'aws:SourceAccount': "{{ __transfer_user_account }}"
+    create_instance_profile: false
+    description: "{{ _user.user_name }}"
+    name: "transfer-user-{{ _user.server_id }}-{{ _user.user_name }}"
+    path: "{{ _user.path }}"
+    purge_tags: "{{ _user.purge_tags | d(true) }}"
+    state: present
+    tags: "{{ _user.tags | d({}) | combine({'Name': _user.user_name}) }}"
+    validate_certs: true
+    wait: true
+  register: __transfer_user_role_result
+  loop: "{{ transfer_user_list }}"
+  loop_control:
+    label: "{{ _user.user_name | d(none) }}"
+    loop_var: _user
+  when:
+    - _user.bucket is defined
+    - _user.path is defined
+    - _user.server_id is defined
+    - _user.user_name is defined
+    - _user.state | d('present') == 'present'
+
+- name: Ensure aws transfer family user iam role policies are present
+  tags:
+    - transfer_user
+  amazon.aws.iam_policy:
+    iam_name: "transfer-user-{{ _user.server_id }}-{{ _user.user_name }}"
+    iam_type: role
+    policy_json:
+      Version: '2012-10-17'
+      Statement:
+        - Effect: Allow
+          Action:
+            - s3:GetBucketLocation
+          Resource:
+            - "arn:{{ __transfer_user_partition }}:s3:::{{ _user.bucket }}"
+        - Effect: Allow
+          Action:
+            - s3:ListBucket
+          Resource:
+            - "arn:{{ __transfer_user_partition }}:s3:::{{ _user.bucket }}"
+          Condition:
+            StringLike:
+              's3:prefix':
+                - "{{ _user.path[1:] }}"
+                - "{{ _user.path[1:] }}*"
+        - Effect: Allow
+          Action:
+            - s3:DeleteObject
+            - s3:GetObject
+            - s3:GetObjectVersion
+            - s3:PutObject
+          Resource:
+            - "arn:{{ __transfer_user_partition }}:s3:::{{ _user.bucket }}{{ _user.path }}*"
+    policy_name: transfer
+    state: present
+    validate_certs: true
+  loop: "{{ transfer_user_list }}"
+  loop_control:
+    label: "{{ _user.user_name | d(none) }}"
+    index_var: __transfer_user_index
+    loop_var: _user
+  when:
+    - _user.bucket is defined
+    - _user.path is defined
+    - _user.server_id is defined
+    - _user.user_name is defined
+    - _user.state | d('present') == 'present'
+    - not (ansible_check_mode and __transfer_user_role_result.results[__transfer_user_index].changed)
+
+- name: Ensure aws transfer family users are present
+  tags:
+    - transfer_user
+  linuxhq.aws.transfer_user:
+    home_directory_mappings:
+      - entry: /
+        target: "/{{ _user.bucket }}{{ _user.path | regex_replace('/$', '') }}"
+    home_directory_type: LOGICAL
+    purge_tags: "{{ _user.purge_tags | d(true) }}"
+    role:
+      "{{ 'arn:' ~ __transfer_user_partition ~
+          ':iam::' ~ __transfer_user_account ~
+          ':role' ~ _user.path ~
+          'transfer-user-' ~ _user.server_id ~
+          '-' ~ _user.user_name }}"
+    server_id: "{{ _user.server_id }}"
+    ssh_public_keys: "{{ _user.ssh_public_keys | d(omit) }}"
+    state: present
+    tags: "{{ _user.tags | d({}) | combine({'Name': _user.user_name}) }}"
+    user_name: "{{ _user.user_name }}"
+    validate_certs: true
+  loop: "{{ transfer_user_list }}"
+  loop_control:
+    label: "{{ _user.user_name | d(none) }}"
+    loop_var: _user
+  when:
+    - _user.bucket is defined
+    - _user.path is defined
+    - _user.server_id is defined
+    - _user.user_name is defined
+    - _user.state | d('present') == 'present'
+
+- name: Ensure aws transfer family users are absent
+  tags:
+    - transfer_user
+  linuxhq.aws.transfer_user:
+    server_id: "{{ _user.server_id }}"
+    state: absent
+    user_name: "{{ _user.user_name }}"
+    validate_certs: true
+  loop: "{{ transfer_user_list }}"
+  loop_control:
+    label: "{{ _user.user_name | d(none) }}"
+    loop_var: _user
+  when:
+    - _user.server_id is defined
+    - _user.user_name is defined
+    - _user.state | d('present') == 'absent'
+
+- name: Ensure aws transfer family user iam roles are absent
+  tags:
+    - transfer_user
+  amazon.aws.iam_role:
+    name: "transfer-user-{{ _user.server_id }}-{{ _user.user_name }}"
+    state: absent
+    validate_certs: true
+  loop: "{{ transfer_user_list }}"
+  loop_control:
+    label: "{{ _user.user_name | d(none) }}"
+    loop_var: _user
+  when:
+    - _user.server_id is defined
+    - _user.user_name is defined
+    - _user.state | d('present') == 'absent'
+...

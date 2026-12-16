@@ -1,0 +1,104 @@
+---
+- name: Verify
+  hosts: all
+
+  roles:
+    - ec2_eip_info
+    - ec2_security_group_info
+    - transfer_server_info
+
+  post_tasks:
+    - name: Ensure info is verified
+      vars:
+        __verify_server: "{{ _transfer_server_info_dict['molecule-transfer-server'] }}"
+      ansible.builtin.assert:
+        that:
+          - __verify_server.state == 'ONLINE'
+          - __verify_server.endpoint_type == 'VPC'
+          - __verify_server.endpoint_details.address_allocation_ids ==
+              [_ec2_eip_info_dict['molecule-transfer-server-a'].allocation_id]
+          - __verify_server.endpoint_details.security_group_ids ==
+              [_ec2_security_group_info_dict['molecule-transfer-server'].group_id]
+          - __verify_server.pre_authentication_login_banner == 'Molecule test server.'
+          - __verify_server.protocols == ['SFTP']
+          - __verify_server.tags ==
+              dict(Name='molecule-transfer-server')
+          - _ec2_eip_info_dict['molecule-transfer-server-a'].association_id is defined
+
+    - name: Ensure banners and tags are changed
+      ansible.builtin.include_role:
+        name: transfer_server
+      vars:
+        transfer_server_list:
+          - name: molecule-transfer-server
+            post_authentication_login_banner: Molecule post-login banner.
+            pre_authentication_login_banner: ''
+            tags:
+              changed: 'true'
+
+    - name: Ensure changed info is gathered
+      ansible.builtin.include_role:
+        name: transfer_server_info
+
+    - name: Ensure changed info is verified
+      vars:
+        __verify_server: "{{ _transfer_server_info_dict['molecule-transfer-server'] }}"
+      ansible.builtin.assert:
+        that:
+          - __verify_server.state == 'ONLINE'
+          - __verify_server.post_authentication_login_banner == 'Molecule post-login banner.'
+          - __verify_server.pre_authentication_login_banner | d('') == ''
+          - __verify_server.tags ==
+              dict(Name='molecule-transfer-server', changed='true')
+
+    - name: Ensure security groups are changed
+      ansible.builtin.include_role:
+        name: transfer_server
+      vars:
+        transfer_server_list:
+          - name: molecule-transfer-server
+            endpoint_details:
+              security_group_ids:
+                - "{{ _ec2_security_group_info_dict['molecule-transfer-server-b'].group_id }}"
+
+    - name: Ensure changed security group info is gathered
+      ansible.builtin.include_role:
+        name: transfer_server_info
+
+    - name: Ensure changed security groups are verified
+      vars:
+        __verify_server: "{{ _transfer_server_info_dict['molecule-transfer-server'] }}"
+      ansible.builtin.assert:
+        that:
+          - __verify_server.endpoint_details.security_group_ids ==
+              [_ec2_security_group_info_dict['molecule-transfer-server-b'].group_id]
+
+    - name: Ensure the server is removed
+      ansible.builtin.include_role:
+        name: transfer_server
+      vars:
+        transfer_server_list:
+          - name: molecule-transfer-server
+            state: absent
+
+    - name: Ensure removed server info is gathered
+      ansible.builtin.include_role:
+        name: transfer_server_info
+
+    - name: Ensure the server is verified as removed
+      ansible.builtin.assert:
+        that:
+          - "'molecule-transfer-server' not in _transfer_server_info_dict"
+
+    - name: Ensure the removed server is removed again
+      linuxhq.aws.transfer_server:
+        name: molecule-transfer-server
+        state: absent
+        validate_certs: true
+      register: __verify_absent
+
+    - name: Ensure the second removal is verified as unchanged
+      ansible.builtin.assert:
+        that:
+          - __verify_absent is not changed
+...

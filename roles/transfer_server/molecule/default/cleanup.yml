@@ -1,0 +1,68 @@
+---
+- name: Cleanup
+  hosts: all
+
+  roles:
+    - ec2_eip_info
+    - ec2_security_group_info
+    - ec2_vpc_net_info
+    - ec2_vpc_subnet_info
+
+  tasks:
+    - name: Ensure inventory lists are formatted
+      ansible.builtin.set_fact:
+        ec2_eip_list:
+          "{{ ec2_eip_list |
+              map('combine', {'state': 'absent'}) }}"
+        ec2_security_group_list:
+          - vpc_id: "{{ ec2_security_group_list.0.vpc_id }}"
+            security_groups:
+              "{{ ec2_security_group_list.0.security_groups |
+                  map('combine', {'state': 'absent'}) }}"
+        ec2_vpc_igw_list:
+          "{{ ec2_vpc_igw_list |
+              map('combine', {'state': 'absent'}) }}"
+        ec2_vpc_net_list:
+          "{{ ec2_vpc_net_list |
+              map('combine', {'state': 'absent'}) }}"
+        ec2_vpc_route_table_list:
+          "{{ ec2_vpc_route_table_list |
+              map('combine', {'state': 'absent'}) }}"
+        ec2_vpc_subnet_list:
+          "{{ ec2_vpc_subnet_list |
+              map('combine', {'state': 'absent'}) }}"
+        transfer_server_list:
+          "{{ transfer_server_list |
+              map('combine', {'state': 'absent'}) }}"
+
+    - name: Ensure the server is absent
+      ansible.builtin.include_role:
+        name: transfer_server
+
+    - name: Ensure the server endpoint network interfaces are gone
+      amazon.aws.ec2_eni_info:
+        filters:
+          subnet-id: "{{ _ec2_vpc_subnet_info_dict['molecule-transfer-server-a'].id }}"
+        validate_certs: true
+      register: __cleanup_eni
+      delay: 15
+      retries: 40
+      until:
+        - __cleanup_eni.network_interfaces | length == 0
+      when:
+        - _ec2_vpc_subnet_info_dict['molecule-transfer-server-a'] is defined
+
+    - name: Ensure roles are included
+      ansible.builtin.include_role:
+        name: "{{ _cleanup }}"
+      loop:
+        - ec2_eip
+        - ec2_security_group
+        - ec2_vpc_route_table
+        - ec2_vpc_subnet
+        - ec2_vpc_igw
+        - ec2_vpc_net
+      loop_control:
+        label: "{{ _cleanup }}"
+        loop_var: _cleanup
+...

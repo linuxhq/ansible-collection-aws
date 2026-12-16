@@ -1,0 +1,8 @@
+---
+transfer_server_async: 2400
+transfer_server_batch: 10
+transfer_server_delay: 3
+transfer_server_list: []
+transfer_server_poll: 0
+transfer_server_retries: 800
+...

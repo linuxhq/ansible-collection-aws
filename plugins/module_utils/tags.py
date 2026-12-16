@@ -94,9 +94,9 @@ def require_resulting_tag_limit(module, current_tags, tags_to_set, tag_keys_to_u
 def require_no_reserved_tag_keys(module, tags_to_set):
     """Fail when a tag to set has the reserved aws: key prefix.
 
-    Live: EC2, IAM, ACM, EKS, Global Accelerator, Route 53 Resolver, SMS Voice V2, Systems Manager, and User
-    Notifications Contacts reject the prefix in any letter case and accept aws: values. Probe a service the same way
-    before guarding it.
+    Live: EC2, IAM, ACM, EKS, Global Accelerator, Route 53 Resolver, SMS Voice V2, Systems Manager, Transfer
+    Family, and User Notifications Contacts reject the prefix in any letter case and accept aws: values. Probe a
+    service the same way before guarding it.
     """
     if any(reserved_tag_key(key) for key in tags_to_set):
         module.fail_json(msg="tag keys beginning with aws: are reserved and cannot be set")

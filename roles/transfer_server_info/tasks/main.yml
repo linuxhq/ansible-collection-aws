@@ -1,0 +1,27 @@
+---
+- name: Ensure information about aws transfer family servers is gathered
+  tags:
+    - transfer_server_info
+  linuxhq.aws.transfer_server_info:
+    server_id: "{{ omit if transfer_server_info_server_id is none else transfer_server_info_server_id }}"
+    validate_certs: true
+  register: __transfer_server_info_query
+
+- name: Ensure list of aws transfer family servers is generated
+  tags:
+    - transfer_server_info
+  ansible.builtin.set_fact:
+    _transfer_server_info_list:
+      "{{ __transfer_server_info_query.servers | d([]) }}"
+
+- name: Ensure dict of aws transfer family servers is generated
+  tags:
+    - transfer_server_info
+  ansible.builtin.set_fact:
+    _transfer_server_info_dict:
+      "{{ dict(_transfer_server_info_list |
+               selectattr('tags.Name', 'defined') |
+               map(attribute='tags.Name') |
+               zip(_transfer_server_info_list |
+                   selectattr('tags.Name', 'defined'))) }}"
+...

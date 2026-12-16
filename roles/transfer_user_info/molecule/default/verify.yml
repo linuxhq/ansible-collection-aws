@@ -1,0 +1,79 @@
+---
+- name: Verify
+  hosts: all
+
+  roles:
+    - aws_caller_info
+    - transfer_server_info
+
+  tasks:
+    - name: Ensure info about the users is gathered
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user-info'].server_id }}"
+
+    - name: Ensure info is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list | length == 1
+          - _transfer_user_info_dict['molecule-transfer-user-info'].server_id ==
+              _transfer_server_info_dict['molecule-transfer-user-info'].server_id
+          - _transfer_user_info_dict['molecule-transfer-user-info'].home_directory_mappings.0.target ==
+              '/molecule-transfer-user-info-' ~ _aws_caller_info_account ~ '/molecule-transfer-user-info'
+          - _transfer_user_info_dict['molecule-transfer-user-info'].ssh_public_keys | length == 1
+          - _transfer_user_info_dict['molecule-transfer-user-info'].tags ==
+              dict(Name='molecule-transfer-user-info')
+
+    - name: Ensure one user is gathered by name
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user-info'].server_id }}"
+        transfer_user_info_user_name: molecule-transfer-user-info
+
+    - name: Ensure info by name is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list | length == 1
+          - _transfer_user_info_list.0.user_name == 'molecule-transfer-user-info'
+
+    - name: Ensure a missing user is gathered by name
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user-info'].server_id }}"
+        transfer_user_info_user_name: molecule-transfer-user-info-absent
+
+    - name: Ensure info for a missing user is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list == []
+          - _transfer_user_info_dict == {}
+
+    - name: Ensure users of a missing server are gathered
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: s-00000000000000000
+        transfer_user_info_user_name: null
+
+    - name: Ensure info for a missing server is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list == []
+          - _transfer_user_info_dict == {}
+
+    - name: Ensure the role is included without a server id
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: null
+        transfer_user_info_user_name: null
+
+    - name: Ensure info without a server id is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list == []
+          - _transfer_user_info_dict == {}
+...

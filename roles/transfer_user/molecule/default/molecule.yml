@@ -1,0 +1,25 @@
+---
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        s3_bucket_list:
+          - name: "molecule-transfer-user-{{ _aws_caller_info_account }}"
+            force: true
+
+        transfer_server_list:
+          - name: molecule-transfer-user
+            endpoint_type: PUBLIC
+            identity_provider_type: SERVICE_MANAGED
+            protocols:
+              - SFTP
+
+        transfer_user_list:
+          - bucket: "{{ _s3_bucket_info_dict['molecule-transfer-user-' ~ _aws_caller_info_account].name |
+                        d(omit) }}"
+            path: /molecule-transfer-user/
+            server_id: "{{ _transfer_server_info_dict['molecule-transfer-user'].server_id | d(omit) }}"
+            user_name: molecule-transfer-user
+            ssh_public_keys:
+              - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICmDCGflmGwLbQqvYx4ZZOsFqo3DNXvoBefbAMis8SeW molecule
+...

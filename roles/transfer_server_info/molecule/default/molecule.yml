@@ -1,0 +1,12 @@
+---
+provisioner:
+  inventory:
+    group_vars:
+      all:
+        transfer_server_list:
+          - name: molecule-transfer-server-info
+            endpoint_type: PUBLIC
+            identity_provider_type: SERVICE_MANAGED
+            protocols:
+              - SFTP
+...

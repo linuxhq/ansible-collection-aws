@@ -1,0 +1,92 @@
+---
+- name: Verify
+  hosts: all
+
+  roles:
+    - aws_caller_info
+    - transfer_server_info
+
+  tasks:
+    - name: Ensure info about the users is gathered
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user'].server_id }}"
+
+    - name: Ensure info about the user iam role is gathered
+      amazon.aws.iam_role_info:
+        name:
+          "{{ 'transfer-user-' ~
+              _transfer_server_info_dict['molecule-transfer-user'].server_id ~
+              '-molecule-transfer-user' }}"
+        validate_certs: true
+      register: __verify_role
+
+    - name: Ensure inline policies of the user iam role are gathered
+      amazon.aws.iam_policy_info:
+        iam_name:
+          "{{ 'transfer-user-' ~
+              _transfer_server_info_dict['molecule-transfer-user'].server_id ~
+              '-molecule-transfer-user' }}"
+        iam_type: role
+        policy_name: transfer
+        validate_certs: true
+      register: __verify_policy
+
+    - name: Ensure info is verified
+      vars:
+        __verify_bucket: "molecule-transfer-user-{{ _aws_caller_info_account }}"
+        __verify_s3: "arn:aws:s3:::"
+        __verify_statements: "{{ __verify_policy.policies.0.policy_document.Statement }}"
+        __verify_user: "{{ _transfer_user_info_dict['molecule-transfer-user'] }}"
+      ansible.builtin.assert:
+        that:
+          - __verify_user.home_directory_type == 'LOGICAL'
+          - __verify_user.home_directory_mappings ==
+              [dict(entry='/', target='/molecule-transfer-user-' ~ _aws_caller_info_account ~ '/molecule-transfer-user')]
+          - __verify_user.role == __verify_role.iam_roles.0.arn
+          - __verify_user.ssh_public_keys | length == 1
+          - __verify_user.tags == dict(Name='molecule-transfer-user')
+          - __verify_role.iam_roles.0.path == '/molecule-transfer-user/'
+          - __verify_policy.all_policy_names == ['transfer']
+          - __verify_statements | length == 3
+          - __verify_statements.0.Action in ['s3:GetBucketLocation', ['s3:GetBucketLocation']]
+          - __verify_statements.0.Condition is not defined
+          - __verify_statements.1.Resource in [__verify_s3 ~ __verify_bucket, [__verify_s3 ~ __verify_bucket]]
+          - __verify_statements.1.Condition.StringLike['s3:prefix'] ==
+              ['molecule-transfer-user/', 'molecule-transfer-user/*']
+          - __verify_statements.2.Resource in
+              [__verify_s3 ~ __verify_bucket ~ '/molecule-transfer-user/*',
+               [__verify_s3 ~ __verify_bucket ~ '/molecule-transfer-user/*']]
+          - __verify_role.iam_roles.0.tags == dict(Name='molecule-transfer-user')
+
+    - name: Ensure the user is removed
+      ansible.builtin.include_role:
+        name: transfer_user
+      vars:
+        transfer_user_list:
+          - server_id: "{{ _transfer_server_info_dict['molecule-transfer-user'].server_id }}"
+            state: absent
+            user_name: molecule-transfer-user
+
+    - name: Ensure info about the removed user is gathered
+      ansible.builtin.include_role:
+        name: transfer_user_info
+      vars:
+        transfer_user_info_server_id: "{{ _transfer_server_info_dict['molecule-transfer-user'].server_id }}"
+
+    - name: Ensure info about the removed user iam role is gathered
+      amazon.aws.iam_role_info:
+        name:
+          "{{ 'transfer-user-' ~
+              _transfer_server_info_dict['molecule-transfer-user'].server_id ~
+              '-molecule-transfer-user' }}"
+        validate_certs: true
+      register: __verify_role
+
+    - name: Ensure the removal is verified
+      ansible.builtin.assert:
+        that:
+          - _transfer_user_info_list | length == 0
+          - __verify_role.iam_roles | length == 0
+...

@@ -1,0 +1,10 @@
+---
+- name: Converge
+  hosts: all
+
+  roles:
+    - role: transfer_server
+      transfer_server_list: []
+
+    - transfer_server
+...

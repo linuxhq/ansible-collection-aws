@@ -1,0 +1,31 @@
+---
+dependencies:
+  - role: ec2_eip_info
+    tags: transfer_server
+  - role: ec2_security_group_info
+    tags: transfer_server
+  - role: ec2_vpc_net_info
+    tags: transfer_server
+  - role: ec2_vpc_subnet_info
+    tags: transfer_server
+galaxy_info:
+  role_name: transfer_server
+  author: Taylor Kimball
+  description: Manage aws transfer family servers
+  license: GPL-3.0-or-later
+  min_ansible_version: 2.18.0
+  namespace: linuxhq
+  platforms:
+    - name: GenericLinux
+      versions:
+        - all
+    - name: macOS
+      versions:
+        - all
+  galaxy_tags:
+    - amazon
+    - aws
+    - ftp
+    - sftp
+    - transfer
+...
